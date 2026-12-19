@@ -1,182 +1,63 @@
-# How do I submit patches to Android Common Kernels
+# Xiaomi SM8150 (nabu) Kernel — 5.4.302 ACK
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
+小米平板 5（代号 nabu，SM8150）的 **5.4.302 Android Common Kernel（ACK `android12-5.4`）** 源码快照。
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+这是小米开源的 SM8150 内核源码基线，版本由内核 `Makefile` 确定：`VERSION = 5 / PATCHLEVEL = 4 / SUBLEVEL = 302`。本仓库保存的是**原始 ACK 源码树**，未内嵌任何第三方 root、隐藏或美化方案。
 
-# Common Kernel patch requirements
+> 所有"已排除的坑 / 被推翻的判断 / 误报"统一记录在 **[`EXCLUDED-PITFALLS.md`](EXCLUDED-PITFALLS.md)**，本文件只记录源码本身、协议、开发历程、进度与当前状态。
 
-- All patches must conform to the Linux kernel coding standards and pass `script/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+---
 
-Additional requirements are listed below based on patch type
+## 一、源码与开源协议
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+- **内核版本**：5.4.302（ACK `android12-5.4`，即 Android Common Kernel）
+- **许可证**：**GPL-2.0**。源码各文件的 SPDX 头（`// SPDX-License-Identifier: GPL-2.0`）、根目录 `LICENSE` 与 `COPYING` 均为原始内容，未改动。
+- **上游来源**：小米开源的内核归档 `android_kernel_xiaomi_sm8150-MI_SM8150_5.4.tar.gz`（对应分支 `MI_SM8150_5.4`），与 AOSP 官方 `kernel_common/android12-5.4` ACK 同源。
+- **保留的上游文档**：ACK 官方的补丁提交规范原文未删除，改名保存为 [`README-ACK-upstream.md`](README-ACK-upstream.md)；内核通用说明见 [`README`](README) 与 `Documentation/`。
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry-picked from ...)` line
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+> 说明：本仓库仅提供**源码**。任何在此基线上做的移植改动（dts、驱动、config）都应在独立分支或独立仓库进行，不要把第三方方案混进这份 ACK 基线。
 
-        This is the detailed description of the important patch
+---
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
-        - then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+## 二、开发历程
 
-        This is the detailed description of the important patch
+这条 5.4 路线的目标一直是：**让 nabu 在保留 HIDL vendor 的前提下，用 5.4 内核启动 Android**。时间线按实测记录整理：
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+| 阶段 | 时间 | 做了什么 | 结论 |
+|---|---|---|---|
+| 基线纠错 | 2026-11-23 | 最初误用主线 `linux-5.4.300` 做 QEMU；发现主线没有 binder/ashmem/GKI/Android defconfig，不能开安卓 | 改用 ACK `android12-5.4` 官方归档 |
+| QEMU 验证 | 2026-11-23 | ACK 基线编译通过，在 QEMU virt 成功解压并进入 `start_kernel`，串口链路跑通到 VFS（无 rootfs 而 panic，属预期） | 阶段目标达成 |
+| "葫芦"复核 | 2026-11-24 | 用户指出 K20 Pro（raphael）有可用轮子；重查后确认 DUCKS 有完整的通用 `MI_SM8150_5.4` 基线 | 推翻"DUCKS 5.4 不可用"的旧判断 |
+| qgki 复现 | 2026-11-25 | 照 K20P 的三层 fragment 配方重编，把 vendor 驱动**内建**回内核（不依赖 `vendor_dlkm`） | 成功产出 43MB Image + wlan.ko，exit=0 |
+| config 修复 | 2026-11-26 | 逐项 diff K20P 的真实 IKCONFIG，发现编译 config 漏掉整套小米驱动 | 已补齐 |
+| 点屏修复 | 2026-11-27 | 发现 default-panel 指向 sim 模拟屏；真机依赖 `dsi-default-panel` 覆盖 | 已修（v5） |
+| 打包方式修正 | 2026-11-27 | v5 把整张 96MB vendor_boot 塞进 AK3 整分区覆盖是错的；v6 改为只现场替换其中的 dtb | 已改（v6） |
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry-picked from c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+---
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry-picked from ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+## 三、进度
 
-        This is the detailed description of the important patch
+已完成：
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+- ✅ ACK `android12-5.4`（5.4.302）基线源码归档
+- ✅ QEMU 启动链路验证（编译 → 解压 → `start_kernel` → 串口到 VFS）
+- ✅ 确认 DUCKS `MI_SM8150_5.4` 是可用基线（非残缺克隆）
+- ✅ 复现 K20P qgki 配方，驱动内建、不依赖 `vendor_dlkm`，编译成功
+- ✅ 补齐整套小米驱动 config、修正 default-panel 点屏
+- ✅ AK3 打包从"整包覆盖"改为"现场只换 dtb"
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry-picked from c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [ Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+进行中 / 未完成：
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+- ⏳ 真机刷入验证（尚未在 nabu 实机完成完整启动）
+- ⏳ dtbo（13 overlay）在 5.4 下的最终适配
+- ⏳ 充电栈、手写笔、红外等外设的完整功能验证
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
+---
 
-        This is the detailed description of the important patch
+## 四、当前状态
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
-        - then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
+- 本仓库：5.4.302 ACK **原始源码快照**，可直接用于编译；不含任何移植 patch。
+- 编译产物（Image、dtb、ramdisk、AK3 包）不在本仓库内，属于下游构建结果。
+- 所有被推翻/排除的判断、误报、踩坑记录见 [`EXCLUDED-PITFALLS.md`](EXCLUDED-PITFALLS.md)。
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
-# Vibrator driver for HHG device
-## How to merge the driver into kernel source tree
-
- 1. Copy \${this_project}/drivers/hid/hid-aksys.c into \${your_kernel_root}/drivers/hid/
-
- 2. Compare and merge \${this_project}/drivers/hid/hid-ids.h into \${your_kernel_root}/drivers/hid/hid-ids.h :
- Add the following code before the last line of this file
-
-    ```c
-		#define USB_VENDER_ID_QUALCOMM  0x0a12
-		#define USB_VENDER_ID_TEMP_HHG_AKSY 0x1234
-		#define USB_PRODUCT_ID_AKSYS_HHG  0x1000
-    ```
-
- 3. Merge \${this_project}/drivers/hid/Kconfig into \${your_kernel_root}/drivers/hid/Kconfig :
-Add the following code before the last line of this file
-
-		config HID_AKSYS_QRD
-    		tristate "AKSys gamepad USB adapter support"
-    		depends on HID
-    		---help---
-    		Support for AKSys gamepad USB adapter
-
-    	config AKSYS_QRD_FF
-    		bool "AKSys gamepad USB adapter force feedback support"
-    		depends on HID_AKSYS_QRD
-    		select INPUT_FF_MEMLESS
-    		---help---
-    		Say Y here if you have a AKSys gamepad USB adapter and want to
-    		enable force feedback support for it.
-    		
- 4. Merge \${this_project}/drivers/hid/Makefile into \${your_kernel_root}/drivers/hid/Makefile :
- Add the following code at the end of this file
-
-		obj-$(CONFIG_HID_AKSYS_QRD)	+= hid-aksys.o
-		
- 5. Modify your kernel's default build configuration file. Add the following two lines:
-
-        CONFIG_HID_AKSYS_QRD=m
-        CONFIG_AKSYS_QRD_FF=y
+> **免责声明**：这是开源源码归档，不保证在任意 ROM / 设备上直接可用。刷机有风险，操作前请自行备份并了解恢复方式。

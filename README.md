@@ -9,3 +9,5 @@
 - `thermal_message/cpu_nolimit_temp` 和 `thermal_message/board_sensor_temp_comp` 默认权限是 `root:root 0664`，`powerkeeper` 写入需要 init 那边 chown 到 `system:system`
 - 开机日志里有 2 次早期 `init` `SIGABRT` 和几条原厂 SELinux 提示（比如 `schedtune` 已被 5.4 的 `uclamp` 取代），目前不影响日用
 - 暂未放出预编译镜像，自编译时留意 `firmware/` 下 4 个 NT36523 固件默认被 `.gitignore` 忽略
+
+感谢：https://github.com/NekoMymaomao

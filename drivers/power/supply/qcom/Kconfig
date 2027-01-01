@@ -157,4 +157,10 @@ config QTI_QBG
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called qti-qbg-main.
+
+config IDT_P9418
+	tristate "idtp9418 wireless Charger"
+	depends on I2C
+	help
+	  Say Y to include support for idtp9418 wireless charger.
 endif

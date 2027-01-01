@@ -2247,6 +2247,18 @@ static int qpnp_pon_read_hardware_info(struct qpnp_pon *pon, bool sys_reset)
 			 cold_boot ? "cold" : "warm");
 	}
 
+	{
+		u8 r_off = 0, r_flt1 = 0, r_flt2 = 0, r_s3 = 0, r_wrm1 = 0, r_wrm2 = 0;
+		unsigned int tmp = 0;
+		qpnp_pon_read(pon, QPNP_PON_OFF_REASON(pon), &tmp); r_off = tmp;
+		qpnp_pon_read(pon, QPNP_FAULT_REASON1(pon), &tmp); r_flt1 = tmp;
+		qpnp_pon_read(pon, QPNP_FAULT_REASON1(pon) + 1, &tmp); r_flt2 = tmp;
+		qpnp_pon_read(pon, QPNP_S3_RESET_REASON(pon), &tmp); r_s3 = tmp;
+		qpnp_pon_read(pon, QPNP_PON_WARM_RESET_REASON1(pon), &tmp); r_wrm1 = tmp;
+		qpnp_pon_read(pon, QPNP_PON_WARM_RESET_REASON1(pon) + 1, &tmp); r_wrm2 = tmp;
+		pr_emerg("NABU_PMIC_RAW SID%d: pon=0x%02x warm=0x%02x%02x off=0x%02x flt=0x%02x%02x s3=0x%02x cold=%d\n",
+			 to_spmi_device(dev->parent)->usid, pon_sts, r_wrm2, r_wrm1, r_off, r_flt2, r_flt1, r_s3, cold_boot);
+	}
 	/* POFF reason */
 	if (!is_pon_gen1(pon) && pon->subtype != PON_1REG) {
 		rc = qpnp_pon_read_gen2_pon_off_reason(pon, &poff_sts,

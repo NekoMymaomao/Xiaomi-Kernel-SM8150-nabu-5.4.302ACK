@@ -66,6 +66,7 @@ enum {
 	HW_PLATFORM_E5G = 39,
 	HW_PLATFORM_F11 = 40,
 	HW_PLATFORM_J20S = 47,
+	HW_PLATFORM_K82 = 48,
 #endif
 	HW_PLATFORM_INVALID
 };
@@ -96,6 +97,7 @@ static const char * const hw_platform[] = {
 	[HW_PLATFORM_E5G] = "ANDROMEDA",
 	[HW_PLATFORM_F11] = "RAPHAEL",
 	[HW_PLATFORM_J20S] = "VAYU",
+	[HW_PLATFORM_K82] = "NABU",
 #endif
 };
 
@@ -489,7 +491,7 @@ msm_get_hw_platform(struct device *dev,
 	hw_type = socinfo_get_platform_type();
 
 	return snprintf(buf, PAGE_SIZE, "%-.32s\n",
-			hw_platform[hw_type]);
+			(hw_type < ARRAY_SIZE(hw_platform) && hw_platform[hw_type]) ? hw_platform[hw_type] : "Unknown");
 }
 ATTR_DEFINE(hw_platform);
 
@@ -1365,7 +1367,7 @@ const char *product_name_get(void)
 	product_name = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_ID_VENDOR1, &size);
 	if (IS_ERR_OR_NULL(product_name)) {
 		pr_warn("Can't find SMEM_ID_VENDOR1; falling back on dummy values.\n");
-		return hw_platform[hw_type];
+		return (hw_type < ARRAY_SIZE(hw_platform) && hw_platform[hw_type]) ? hw_platform[hw_type] : "Unknown";
 	}
 
 	return product_name;
@@ -1392,6 +1394,8 @@ uint32_t get_hw_version_platform(void)
 		return HARDWARE_PLATFORM_RAPHAEL;
 	else if (hw_type == HW_PLATFORM_J20S)
 		return HARDWARE_PLATFORM_VAYU;
+	else if (hw_type == HW_PLATFORM_K82)
+		return HARDWARE_PLATFORM_NABU;
 	else
 		return HARDWARE_PLATFORM_UNKNOWN;
 }

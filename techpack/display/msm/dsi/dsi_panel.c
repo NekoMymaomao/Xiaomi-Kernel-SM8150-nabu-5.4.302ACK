@@ -352,10 +352,13 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	if (panel->is_tddi_flag) {
-		if (!panel->tddi_doubleclick_flag || panel->panel_dead_flag) {
+		if (!panel->tddi_power_on || panel->panel_dead_flag) {
 			rc = dsi_pwr_enable_regulator(&panel->power_info, true);
-			if (panel->panel_dead_flag)
-				panel->panel_dead_flag = false;
+			if (!rc) {
+				panel->tddi_power_on = true;
+				if (panel->panel_dead_flag)
+					panel->panel_dead_flag = false;
+			}
 		}
 	} else {
 		rc = dsi_pwr_enable_regulator(&panel->power_info, true);
@@ -399,7 +402,21 @@ error_disable_gpio:
 	(void)dsi_panel_set_pinctrl_state(panel, false);
 
 error_disable_vregs:
+#if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
+	if (panel->is_tddi_flag) {
+		if (panel->tddi_power_on) {
+			(void)dsi_pwr_enable_regulator(&panel->power_info, false);
+			panel->tddi_power_on = false;
+	panel->esd_irq_wanted = false;
+	panel->last_pen_fps = 0;
+	atomic_set(&panel->tp_fwu_in_progress, 0);
+		}
+	} else {
+		(void)dsi_pwr_enable_regulator(&panel->power_info, false);
+	}
+#else
 	(void)dsi_pwr_enable_regulator(&panel->power_info, false);
+#endif
 
 exit:
 	return rc;
@@ -453,10 +470,13 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	if (panel->is_tddi_flag) {
-		if(!panel->tddi_doubleclick_flag || panel->panel_dead_flag) {
+		if ((!panel->tddi_doubleclick_flag || panel->panel_dead_flag) &&
+		    panel->tddi_power_on) {
 			rc = dsi_pwr_enable_regulator(&panel->power_info, false);
 			if (rc)
 				pr_err("[%s] failed to enable vregs, rc=%d\n", panel->name, rc);
+			else
+				panel->tddi_power_on = false;
 		}
 	} else {
 		rc = dsi_pwr_enable_regulator(&panel->power_info, false);
@@ -789,7 +809,7 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	}
 
 #if defined(CONFIG_MACH_XIAOMI_SM8150)
-	if (last_backlight == 0 && panel->cphy_esd_check) {
+	if (last_backlight == 0 && bl_lvl > 0 && panel->cphy_esd_check) {
 		schedule_delayed_work(&panel->esd_work, msecs_to_jiffies(300));
 	}
 #endif
@@ -1925,6 +1945,9 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-dispparam-cabcstillon-command",
 	"qcom,mdss-dsi-dispparam-cabcmovieon-command",
 	"qcom,mdss-dsi-dispparam-cabcoff-command",
+	"qcom,mdss-dsi-dispparam-pen-120hz-command",
+	"qcom,mdss-dsi-dispparam-pen-60hz-command",
+	"qcom,mdss-dsi-dispparam-pen-30hz-command",
 #endif
 };
 
@@ -1966,6 +1989,9 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-dispparam-cabcstillon-command-state",
 	"qcom,mdss-dsi-dispparam-cabcmovieon-command-state",
 	"qcom,mdss-dsi-dispparam-cabcoff-command-state",
+	"qcom,mdss-dsi-dispparam-pen-120hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-60hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-30hz-command-state",
 #endif
 };
 
@@ -3718,21 +3744,29 @@ int dsi_panel_esd_irq_ctrl(struct dsi_panel *panel,
 
 	mutex_lock(&panel->panel_lock);
 
+	panel->esd_irq_wanted = enable;
 	esd_config = &panel->esd_config;
 	if (gpio_is_valid(esd_config->esd_err_irq_gpio)) {
 		if (esd_config->esd_err_irq) {
 			if (enable) {
-				desc = irq_to_desc(esd_config->esd_err_irq);
-				if (!irq_settings_is_level(desc))
-					desc->istate &= ~IRQS_PENDING;
-				irq_data = irq_get_irq_data(esd_config->esd_err_irq);
-				if (irq_data && irqd_irq_disabled(irq_data)) {
-					enable_irq(esd_config->esd_err_irq);
-					pr_info("panel esd irq is enable\n");
+				if (atomic_read(&panel->tp_fwu_in_progress) > 0) {
+					pr_info("panel esd irq enable deferred (tp fwu active)\n");
+				} else {
+					desc = irq_to_desc(esd_config->esd_err_irq);
+					if (desc && !irq_settings_is_level(desc))
+						desc->istate &= ~IRQS_PENDING;
+					irq_data = irq_get_irq_data(esd_config->esd_err_irq);
+					if (irq_data && irqd_irq_disabled(irq_data)) {
+						enable_irq(esd_config->esd_err_irq);
+						pr_info("panel esd irq is enable\n");
+					}
 				}
 			} else {
-				disable_irq_nosync(esd_config->esd_err_irq);
-				pr_info("panel esd irq is disable\n");
+				irq_data = irq_get_irq_data(esd_config->esd_err_irq);
+				if (irq_data && !irqd_irq_disabled(irq_data)) {
+					disable_irq_nosync(esd_config->esd_err_irq);
+					pr_info("panel esd irq is disable\n");
+				}
 			}
 		}
 	}
@@ -3740,6 +3774,54 @@ int dsi_panel_esd_irq_ctrl(struct dsi_panel *panel,
 	mutex_unlock(&panel->panel_lock);
 	return 0;
 }
+
+void dsi_panel_tp_fwu_esd_ctrl(bool in_progress)
+{
+	struct drm_panel_esd_config *esd_config;
+	struct irq_desc *desc;
+	struct irq_data *irq_data;
+
+	if (!g_panel)
+		return;
+
+	esd_config = &g_panel->esd_config;
+	if (!gpio_is_valid(esd_config->esd_err_irq_gpio) || !esd_config->esd_err_irq)
+		return;
+
+	if (in_progress) {
+		if (atomic_inc_return(&g_panel->tp_fwu_in_progress) == 1) {
+			irq_data = irq_get_irq_data(esd_config->esd_err_irq);
+			if (irq_data && !irqd_irq_disabled(irq_data)) {
+				disable_irq_nosync(esd_config->esd_err_irq);
+				pr_info("panel esd irq masked for tp fwu\n");
+			}
+		}
+	} else {
+		if (atomic_dec_return(&g_panel->tp_fwu_in_progress) == 0) {
+			msleep(50);
+			mutex_lock(&g_panel->panel_lock);
+			if (g_panel->esd_irq_wanted &&
+			    g_panel->panel_initialized &&
+			    atomic_read(&g_panel->tp_fwu_in_progress) == 0) {
+				if (!gpio_get_value(esd_config->esd_err_irq_gpio)) {
+					pr_warn("panel esd gpio still low after tp fwu, waiting 50ms\n");
+					msleep(50);
+				}
+				desc = irq_to_desc(esd_config->esd_err_irq);
+				if (desc && !irq_settings_is_level(desc))
+					desc->istate &= ~IRQS_PENDING;
+				irq_data = irq_get_irq_data(esd_config->esd_err_irq);
+				if (irq_data && irqd_irq_disabled(irq_data)) {
+					enable_irq(esd_config->esd_err_irq);
+					pr_info("panel esd irq unmasked after tp fwu (gpio=%d)\n",
+						gpio_get_value(esd_config->esd_err_irq_gpio));
+				}
+			}
+			mutex_unlock(&g_panel->panel_lock);
+		}
+	}
+}
+EXPORT_SYMBOL(dsi_panel_tp_fwu_esd_ctrl);
 #endif
 
 static void dsi_panel_update_util(struct dsi_panel *panel,
@@ -3807,6 +3889,7 @@ static int dsi_panel_parse_mi_config(struct dsi_panel *panel,
 
 	panel->panel_dead_flag = false;
 	panel->tddi_doubleclick_flag = false;
+	panel->tddi_power_on = false;
 
 	return rc;
 }
@@ -3823,9 +3906,15 @@ static void dsi_panel_esd_enable_delayed_work(struct work_struct *work)
 	if (host)
 		display = container_of(host, struct dsi_display, host);
 
-	if (display) {
+	if (display && display->dsi_clk_handle) {
 		mutex_lock(&panel->panel_lock);
-		dsi_panel_set_esd_check(panel);
+		if (panel->panel_initialized &&
+		    !dsi_display_clk_ctrl(display->dsi_clk_handle,
+					  DSI_CORE_CLK, DSI_CLK_ON)) {
+			dsi_panel_set_esd_check(panel);
+			dsi_display_clk_ctrl(display->dsi_clk_handle,
+					     DSI_CORE_CLK, DSI_CLK_OFF);
+		}
 		mutex_unlock(&panel->panel_lock);
 	}
 }
@@ -5092,9 +5181,56 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		goto error;
 	}
 error:
+#if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
+	if (panel->host_config.phy_type == DSI_PHY_TYPE_CPHY) {
+		rc = dsi_panel_match_fps_pen_setting(panel, panel->cur_mode);
+		if (rc) {
+			DSI_ERR("[%s] failed to update TP fps code setting, rc=%d\n",
+				panel->name, rc);
+		}
+	}
+#endif
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
+
+#if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
+int dsi_panel_match_fps_pen_setting(struct dsi_panel *panel,
+				struct dsi_display_mode *adj_mode)
+{
+	int rc = 0;
+	struct dsi_display_mode_priv_info *priv_info;
+
+	if (!panel || !panel->cur_mode || !panel->cur_mode->priv_info || !adj_mode) {
+		DSI_ERR("invalid params\n");
+		return -EAGAIN;
+	}
+
+	priv_info = panel->cur_mode->priv_info;
+
+	if (!priv_info->cmd_sets[DSI_CMD_SET_DISP_PEN_120HZ].count) {
+		DSI_DEBUG("DSI_CMD_SET_DISP_PEN_120HZ not defined, return\n");
+		return 0;
+	}
+
+	if (adj_mode->timing.refresh_rate == 120)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DISP_PEN_120HZ);
+	else if (adj_mode->timing.refresh_rate == 60)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DISP_PEN_60HZ);
+	else if (adj_mode->timing.refresh_rate == 30)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DISP_PEN_30HZ);
+
+	if (rc) {
+		DSI_ERR("Failed to send DSI_CMD_SET_DISP_PEN command for %uHz\n",
+			adj_mode->timing.refresh_rate);
+		return -EAGAIN;
+	}
+
+	panel->last_pen_fps = adj_mode->timing.refresh_rate;
+	DSI_INFO("%s: refresh_rate[%u]\n", __func__, adj_mode->timing.refresh_rate);
+	return 0;
+}
+#endif
 
 int dsi_panel_pre_disable(struct dsi_panel *panel)
 {
@@ -5135,12 +5271,16 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		DSI_DEBUG("TWM Enabled, skip panel disable\n");
 		return rc;
 	}
+#if defined(CONFIG_MACH_XIAOMI_SM8150)
+	cancel_delayed_work(&panel->esd_work);
+#endif
 	mutex_lock(&panel->panel_lock);
 
 	/* Avoid sending panel off commands when ESD recovery is underway */
 	if (!atomic_read(&panel->esd_recovery_pending)) {
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 		panel->panel_initialized = false;
+		panel->last_pen_fps = 0;
 #endif
 		/*
 		 * Need to set IBB/AB regulator mode to STANDBY,
@@ -5273,7 +5413,36 @@ ssize_t dsi_panel_lockdown_info_read(unsigned char *plockdowninfo)
 
 	if (!dsi_panel_get_lockdown_from_cmdline(plockdowninfo))
 		return 1;
-	if (!g_panel || !plockdowninfo) {
+	if (!plockdowninfo) {
+		pr_err("invalid params\n");
+		return -EINVAL;
+	}
+	if ((!g_panel || !g_panel->lockdowninfo_read.lockdowninfo_read_done) &&
+	    saved_command_line) {
+		if (strstr(saved_command_line, "k82_42_02_0a")) {
+			plockdowninfo[0] = 0x53;
+			plockdowninfo[1] = 0x42;
+			plockdowninfo[2] = 0x31;
+			plockdowninfo[3] = 0x32;
+			plockdowninfo[4] = 0x38;
+			plockdowninfo[5] = 0x02;
+			plockdowninfo[6] = 0x0a;
+			plockdowninfo[7] = 0x00;
+			return 1;
+		}
+		if (strstr(saved_command_line, "k82_36_02_0b")) {
+			plockdowninfo[0] = 0x53;
+			plockdowninfo[1] = 0x36;
+			plockdowninfo[2] = 0x31;
+			plockdowninfo[3] = 0x32;
+			plockdowninfo[4] = 0x38;
+			plockdowninfo[5] = 0x02;
+			plockdowninfo[6] = 0x0b;
+			plockdowninfo[7] = 0x00;
+			return 1;
+		}
+	}
+	if (!g_panel) {
 		pr_err("invalid params\n");
 		return -EINVAL;
 	}
@@ -5505,6 +5674,8 @@ exit_ctrl:
 
 void dsi_panel_doubleclick_enable(bool on)
 {
+	if (!g_panel)
+		return;
 	g_panel->tddi_doubleclick_flag = on;
 }
 EXPORT_SYMBOL(dsi_panel_doubleclick_enable);

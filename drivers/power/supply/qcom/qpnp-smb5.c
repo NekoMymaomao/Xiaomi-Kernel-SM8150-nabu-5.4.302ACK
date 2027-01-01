@@ -18,6 +18,8 @@
 #include <linux/regulator/of_regulator.h>
 #include <linux/regulator/machine.h>
 #include <linux/iio/consumer.h>
+#include <linux/iio/driver.h>
+#include <linux/iio/machine.h>
 #include <linux/pmic-voter.h>
 #include <linux/usb/typec.h>
 #include "smb5-reg.h"
@@ -1582,6 +1584,157 @@ static const struct power_supply_desc dc_psy_desc = {
 	.set_property = smb5_dc_set_prop,
 	.property_is_writeable = smb5_dc_prop_is_writeable,
 };
+
+
+static struct {
+	int64_t tx_mac;
+	int64_t pen_mac;
+	int64_t rx_cr;
+	int64_t rx_cep;
+	int quick_charge_type;
+	int reverse_gpio_state;
+	int reverse_pen_chg_state;
+	int sw_disable_dc_en;
+	int wls_cp_en;
+	int wls_power_good_en;
+	int wls_wakelock;
+} nabu_wls_state;
+
+static enum power_supply_property smb5_wireless_props[] = {
+	POWER_SUPPLY_PROP_PEN_MAC,
+	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
+	POWER_SUPPLY_PROP_REVERSE_GPIO_STATE,
+	POWER_SUPPLY_PROP_REVERSE_PEN_CHG_STATE,
+	POWER_SUPPLY_PROP_RX_CEP,
+	POWER_SUPPLY_PROP_RX_CR,
+	POWER_SUPPLY_PROP_SW_DISABLE_DC_EN,
+	POWER_SUPPLY_PROP_TX_MAC,
+	POWER_SUPPLY_PROP_WIRELESS_CP_EN,
+	POWER_SUPPLY_PROP_WIRELESS_POWER_GOOD_EN,
+	POWER_SUPPLY_PROP_WIRELESS_WAKELOCK,
+};
+
+static int smb5_wireless_get_prop(struct power_supply *psy,
+				  enum power_supply_property psp,
+				  union power_supply_propval *val)
+{
+	switch (psp) {
+	case POWER_SUPPLY_PROP_PEN_MAC:
+		val->int64val = nabu_wls_state.pen_mac;
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
+		val->intval = nabu_wls_state.quick_charge_type;
+		break;
+	case POWER_SUPPLY_PROP_REVERSE_GPIO_STATE:
+		val->intval = nabu_wls_state.reverse_gpio_state;
+		break;
+	case POWER_SUPPLY_PROP_REVERSE_PEN_CHG_STATE:
+		val->intval = nabu_wls_state.reverse_pen_chg_state;
+		break;
+	case POWER_SUPPLY_PROP_RX_CEP:
+		val->int64val = nabu_wls_state.rx_cep;
+		break;
+	case POWER_SUPPLY_PROP_RX_CR:
+		val->int64val = nabu_wls_state.rx_cr;
+		break;
+	case POWER_SUPPLY_PROP_SW_DISABLE_DC_EN:
+		val->intval = nabu_wls_state.sw_disable_dc_en;
+		break;
+	case POWER_SUPPLY_PROP_TX_MAC:
+		val->int64val = nabu_wls_state.tx_mac;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_CP_EN:
+		val->intval = nabu_wls_state.wls_cp_en;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_POWER_GOOD_EN:
+		val->intval = nabu_wls_state.wls_power_good_en;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_WAKELOCK:
+		val->intval = nabu_wls_state.wls_wakelock;
+		break;
+	default:
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static int smb5_wireless_set_prop(struct power_supply *psy,
+				  enum power_supply_property psp,
+				  const union power_supply_propval *val)
+{
+	switch (psp) {
+	case POWER_SUPPLY_PROP_PEN_MAC:
+		nabu_wls_state.pen_mac = val->int64val;
+		break;
+	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
+		nabu_wls_state.quick_charge_type = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_REVERSE_GPIO_STATE:
+		nabu_wls_state.reverse_gpio_state = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_REVERSE_PEN_CHG_STATE:
+		nabu_wls_state.reverse_pen_chg_state = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_RX_CEP:
+		nabu_wls_state.rx_cep = val->int64val;
+		break;
+	case POWER_SUPPLY_PROP_RX_CR:
+		nabu_wls_state.rx_cr = val->int64val;
+		break;
+	case POWER_SUPPLY_PROP_SW_DISABLE_DC_EN:
+		nabu_wls_state.sw_disable_dc_en = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_TX_MAC:
+		nabu_wls_state.tx_mac = val->int64val;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_CP_EN:
+		nabu_wls_state.wls_cp_en = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_POWER_GOOD_EN:
+		nabu_wls_state.wls_power_good_en = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_WIRELESS_WAKELOCK:
+		nabu_wls_state.wls_wakelock = val->intval;
+		break;
+	default:
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static int smb5_wireless_prop_is_writeable(struct power_supply *psy,
+					   enum power_supply_property psp)
+{
+	return 1;
+}
+
+static const struct power_supply_desc wireless_psy_desc = {
+	.name = "wireless",
+	.type = POWER_SUPPLY_TYPE_WIRELESS,
+	.properties = smb5_wireless_props,
+	.num_properties = ARRAY_SIZE(smb5_wireless_props),
+	.get_property = smb5_wireless_get_prop,
+	.set_property = smb5_wireless_set_prop,
+	.property_is_writeable = smb5_wireless_prop_is_writeable,
+};
+
+static int smb5_init_wireless_psy(struct smb5 *chip)
+{
+	struct power_supply_config wireless_cfg = {};
+	struct power_supply *wls_psy;
+
+	wireless_cfg.drv_data = chip;
+	wireless_cfg.of_node = chip->chg.dev->of_node;
+	wls_psy = devm_power_supply_register(chip->chg.dev,
+					     &wireless_psy_desc,
+					     &wireless_cfg);
+	if (IS_ERR(wls_psy)) {
+		pr_err("Couldn't register wireless psy rc=%ld\n",
+		       PTR_ERR(wls_psy));
+		return PTR_ERR(wls_psy);
+	}
+	return 0;
+}
 
 static int smb5_init_dc_psy(struct smb5 *chip)
 {
@@ -3554,6 +3707,32 @@ struct usbpd *smb_get_usbpd(void)
 EXPORT_SYMBOL(smb_get_usbpd);
 #endif
 
+
+static struct iio_map smb5_nabu_iio_maps[] = {
+	IIO_MAP("usb_pd_active", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pd_active"),
+	IIO_MAP("usb_typec_cc_orientation", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "typec_cc_orientation"),
+	IIO_MAP("usb_connector_type", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "connector_type"),
+	IIO_MAP("usb_typec_power_role", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "typec_power_role"),
+	IIO_MAP("usb_pd_usb_suspend_supported", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pd_usb_suspend_supported"),
+	IIO_MAP("usb_typec_src_rp", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "typec_src_rp"),
+	IIO_MAP("usb_pd_in_hard_reset", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pd_in_hard_reset"),
+	IIO_MAP("usb_pd_current_max", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pr_current_max"),
+	IIO_MAP("usb_pr_swap", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pr_swap"),
+	IIO_MAP("usb_pd_voltage_min", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pd_voltage_min"),
+	IIO_MAP("usb_pd_voltage_max", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pd_voltage_max"),
+	IIO_MAP("usb_real_type", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "real_type"),
+	IIO_MAP("usb_typec_mode", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "typec_mode"),
+	IIO_MAP("usb_pe_start", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,usb-pdphy@1700", "pe_start"),
+	IIO_MAP("battery_charge_done", "c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg", "charge_done"),
+	IIO_MAP("battery_recharge_soc", "c440000.qcom,spmi:qcom,pm8150b@2:qpnp,fg", "recharge_soc"),
+	{ }
+};
+
+static void smb5_iio_map_unreg(void *data)
+{
+	iio_map_array_unregister(data);
+}
+
 static int smb5_probe(struct platform_device *pdev)
 {
 	struct smb5 *chip;
@@ -3718,6 +3897,10 @@ static int smb5_probe(struct platform_device *pdev)
 		goto cleanup;
 	}
 
+	rc = smb5_init_wireless_psy(chip);
+	if (rc < 0)
+		pr_warn("Couldn't initialize wireless psy rc=%d (continuing)\n", rc);
+
 	rc = smb5_init_typec_class(chip);
 	if (rc < 0) {
 		pr_err("Couldn't initialize typec class rc=%d\n", rc);
@@ -3760,6 +3943,11 @@ static int smb5_probe(struct platform_device *pdev)
 #ifndef CONFIG_MACH_XIAOMI_SM8150
 	device_init_wakeup(chg->dev, true);
 #endif
+
+	if (iio_map_array_register(indio_dev, smb5_nabu_iio_maps) < 0)
+		dev_warn(chg->dev, "smb5 iio_map_array_register failed\n");
+	else
+		devm_add_action_or_reset(&pdev->dev, smb5_iio_map_unreg, indio_dev);
 
 	pr_info("QPNP SMB5 probed successfully\n");
 
@@ -3824,6 +4012,10 @@ static void smb5_shutdown(struct platform_device *pdev)
 static const struct of_device_id match_table[] = {
 	{
 		.compatible = "qcom,pm8150-smb5",
+		.data = (void *)PM8150B,
+	},
+	{
+		.compatible = "qcom,qpnp-smb5",
 		.data = (void *)PM8150B,
 	},
 	{

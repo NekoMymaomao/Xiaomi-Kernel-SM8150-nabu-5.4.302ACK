@@ -374,9 +374,8 @@ int msm_vidc_qbuf(void *instance, struct media_device *mdev,
 		return -EINVAL;
 	}
 
-	if (!IS_ALIGNED(b->m.planes[0].length, SZ_4K)) {
-		s_vpr_e(inst->sid, "qbuf: buffer size not 4K aligned - %u\n",
-			b->m.planes[0].length);
+	if (!b->m.planes[0].length) {
+		s_vpr_e(inst->sid, "qbuf: invalid zero buffer size\n");
 		return -EINVAL;
 	}
 

@@ -10,6 +10,8 @@
 
 #include "sde_kms.h"
 #include "sde_connector.h"
+#include "dsi_display.h"
+#include "dsi_panel.h"
 #include "sde_encoder.h"
 #include "msm_cooling_device.h"
 #include <linux/backlight.h>
@@ -2558,6 +2560,9 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 	}
 
 	if (panel_on && (c_conn->panel_dead == false)) {
+		SDE_ERROR("esd_err_irq triggered: gpio=%d panel_on=%d panel_dead=%d\n",
+			gpio_get_value(display->panel->esd_config.esd_err_irq_gpio),
+			panel_on, c_conn->panel_dead);
 		c_conn->panel_dead = true;
 		event.type = DRM_EVENT_PANEL_DEAD;
 		event.length = sizeof(bool);
@@ -3076,6 +3081,92 @@ static ssize_t twm_enable_show(struct device *device,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", sde_conn->twm_en);
 }
 
+static ssize_t disp_param_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct drm_connector *conn = dev_get_drvdata(dev);
+	struct sde_connector *c_conn;
+	struct dsi_display *display;
+	int val = 0;
+
+	if (!conn)
+		return scnprintf(buf, PAGE_SIZE, "0x0\n");
+	c_conn = to_sde_connector(conn);
+	display = (struct dsi_display *)c_conn->display;
+	if (display && display->panel) {
+		if (display->panel->cabc_mode == 1)
+			val |= 0x100;
+		else if (display->panel->cabc_mode == 2)
+			val |= 0x200;
+		else if (display->panel->cabc_mode == 3)
+			val |= 0x300;
+		else
+			val |= 0x400;
+		if (display->panel->hbm_mode == 1)
+			val |= 0xB0000;
+		else if (display->panel->hbm_mode == 2)
+			val |= 0xC0000;
+		else
+			val |= 0xA0000;
+	}
+	return scnprintf(buf, PAGE_SIZE, "0x%x\n", val);
+}
+
+static ssize_t disp_param_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct drm_connector *conn = dev_get_drvdata(dev);
+	struct sde_connector *c_conn;
+	struct dsi_display *display;
+	int param = 0;
+	u32 temp;
+
+	if (!conn)
+		return -EINVAL;
+	if (kstrtoint(buf, 0, &param))
+		return -EINVAL;
+
+	c_conn = to_sde_connector(conn);
+	display = (struct dsi_display *)c_conn->display;
+	if (!display || !display->panel)
+		return count;
+
+	mutex_lock(&display->display_lock);
+	if (dsi_display_clk_ctrl(display->dsi_clk_handle,
+				 DSI_ALL_CLKS, DSI_CLK_ON) == 0) {
+		temp = param & 0x00000F00;
+		if (temp == 0x100) {
+			display->panel->cabc_mode = 1;
+			dsi_panel_apply_cabc_mode(display->panel);
+		} else if (temp == 0x200) {
+			display->panel->cabc_mode = 2;
+			dsi_panel_apply_cabc_mode(display->panel);
+		} else if (temp == 0x300) {
+			display->panel->cabc_mode = 3;
+			dsi_panel_apply_cabc_mode(display->panel);
+		} else if (temp == 0x400) {
+			display->panel->cabc_mode = 0;
+			dsi_panel_apply_cabc_mode(display->panel);
+		}
+		temp = param & 0x000F0000;
+		if (temp == 0xB0000) {
+			display->panel->hbm_mode = 1;
+			dsi_panel_apply_hbm_mode(display->panel);
+		} else if (temp == 0xC0000) {
+			display->panel->hbm_mode = 2;
+			dsi_panel_apply_hbm_mode(display->panel);
+		} else if (temp == 0xA0000) {
+			display->panel->hbm_mode = 0;
+			dsi_panel_apply_hbm_mode(display->panel);
+		}
+		dsi_display_clk_ctrl(display->dsi_clk_handle,
+				     DSI_ALL_CLKS, DSI_CLK_OFF);
+	}
+	mutex_unlock(&display->display_lock);
+	return count;
+}
+
+static DEVICE_ATTR_RW(disp_param);
 static DEVICE_ATTR_RO(panel_power_state);
 static DEVICE_ATTR_RW(twm_enable);
 
@@ -3113,6 +3204,13 @@ int sde_connector_post_init(struct drm_device *dev, struct drm_connector *conn)
 		device_create_with_groups(dev->primary->kdev->class, dev->primary->kdev, 0,
 			conn, sde_connector_attr_groups, "sde-conn-%d-%s", conn->index,
 			conn->name);
+	if (conn->kdev) {
+		int dprc = sysfs_create_file(&conn->kdev->kobj, &dev_attr_disp_param.attr);
+		if (dprc)
+			SDE_ERROR("connector:%d disp_param sysfs create failed rc:%d\n",
+				  conn->index, dprc);
+	}
+
 	if (IS_ERR_OR_NULL(c_conn->sysfs_dev)) {
 		SDE_ERROR("connector:%d sysfs create failed rc:%ld\n", &c_conn->base.index,
 			PTR_ERR(c_conn->sysfs_dev));

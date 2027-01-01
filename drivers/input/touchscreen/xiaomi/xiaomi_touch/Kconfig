@@ -28,3 +28,10 @@ config TOUCHSCREEN_XIAOMI_TOUCHFEATURE_GAMEMODE
 	  If unsure, say N.
 
 	  To compile this driver as a module, choose M here:
+
+config TOUCHSCREEN_SUPPORT_NEW_GAME_MODE
+	bool "Xiaomi Touch New GameMode"
+	depends on TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	default n
+	help
+	  Say Y here if your touch driver uses new game mode enums.

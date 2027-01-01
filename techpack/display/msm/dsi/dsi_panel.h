@@ -318,7 +318,11 @@ struct dsi_panel {
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	bool is_tddi_flag;
 	bool tddi_doubleclick_flag;
+	bool tddi_power_on;
 	bool panel_dead_flag;
+	bool esd_irq_wanted;
+	atomic_t tp_fwu_in_progress;
+	u32 last_pen_fps;
 	struct lockdowninfo_cfg lockdowninfo_read;
 #endif
 };
@@ -473,6 +477,9 @@ int dsi_panel_set_esd_check(struct dsi_panel *panel);
 
 #if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 int dsi_panel_esd_irq_ctrl(struct dsi_panel *panel, bool enable);
+int dsi_panel_match_fps_pen_setting(struct dsi_panel *panel,
+				struct dsi_display_mode *adj_mode);
+void dsi_panel_tp_fwu_esd_ctrl(bool in_progress);
 ssize_t dsi_panel_lockdown_info_read(unsigned char *plockdowninfo);
 int dsi_panel_write_cmd_set(struct dsi_panel *panel, struct dsi_panel_cmd_set *cmd_sets);
 int dsi_panel_read_cmd_set(struct dsi_panel *panel, struct dsi_read_config *read_config);

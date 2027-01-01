@@ -223,6 +223,12 @@ void sde_setup_dspp_pccv4(struct sde_hw_dspp *ctx, void *cfg)
 	}
 
 	pcc_cfg = hw_cfg->payload;
+	if (!pcc_cfg->r.c && !pcc_cfg->r.r && !pcc_cfg->r.g && !pcc_cfg->r.b &&
+	    !pcc_cfg->g.c && !pcc_cfg->g.r && !pcc_cfg->g.g && !pcc_cfg->g.b &&
+	    !pcc_cfg->b.c && !pcc_cfg->b.r && !pcc_cfg->b.g && !pcc_cfg->b.b) {
+		SDE_REG_WRITE(&ctx->hw, ctx->cap->sblk->pcc.base, 0);
+		return;
+	}
 
 	for (i = 0; i < PCC_NUM_PLANES; i++) {
 		base = ctx->cap->sblk->pcc.base + (i * sizeof(u32));

@@ -3422,13 +3422,12 @@ uint32_t __qdf_nbuf_get_tso_info(qdf_device_t osdev, struct sk_buff *skb,
 	if (tso_frag_len != 0) {
 		tso_frag_paddr = dma_map_single(osdev->dev,
 				tso_frag_vaddr, tso_frag_len, DMA_TO_DEVICE);
-	}
-
-	if (unlikely(dma_mapping_error(osdev->dev,
-					tso_frag_paddr))) {
-		qdf_err("DMA mapping error!");
-		qdf_assert_always(0);
-		return 0;
+		if (unlikely(dma_mapping_error(osdev->dev,
+						tso_frag_paddr))) {
+			qdf_err("DMA mapping error!");
+			qdf_assert_always(0);
+			return 0;
+		}
 	}
 	TSO_DEBUG("%s[%d] skb frag len %d tso frag len %d\n", __func__,
 		__LINE__, skb_frag_len, tso_frag_len);

@@ -1500,6 +1500,18 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 	char buffer[MAX_NAME_LEN];
 	const char *wsa881x_name_prefix_of = NULL;
 	struct wsa_ctrl_platform_data *plat_data = NULL;
+	struct device_node *snd_np;
+
+	snd_np = of_find_compatible_node(NULL, NULL,
+					 "qcom,sm8150-asoc-snd-tavil");
+	if (snd_np) {
+		u32 wsa_max = 1;
+		int wsa_rc = of_property_read_u32(snd_np, "qcom,wsa-max-devs",
+						  &wsa_max);
+		of_node_put(snd_np);
+		if (!wsa_rc && wsa_max == 0)
+			return -ENODEV;
+	}
 
 	wsa881x = devm_kzalloc(&pdev->dev, sizeof(struct wsa881x_priv),
 			    GFP_KERNEL);

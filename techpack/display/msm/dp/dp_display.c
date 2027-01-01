@@ -1523,8 +1523,7 @@ static int dp_display_init_aux_switch(struct dp_display_private *dp)
 			phandle, 0);
 	if (!dp->aux_switch_node) {
 		DP_WARN("cannot parse %s handle\n", phandle);
-		rc = -ENODEV;
-		return rc;
+		return 0;
 	}
 	if (strcmp(dp->aux_switch_node->name,
 		 external_aux_switch) == 0)

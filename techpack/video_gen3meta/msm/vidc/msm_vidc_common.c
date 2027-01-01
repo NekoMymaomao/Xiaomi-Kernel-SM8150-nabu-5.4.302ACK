@@ -1404,6 +1404,9 @@ static int msm_vidc_comm_update_ctrl(struct msm_vidc_inst *inst,
 	int rc = 0;
 	bool is_menu = false;
 
+	if (!cap->step_size && !cap->min && !cap->max)
+		return 0;
+
 	ctrl = v4l2_ctrl_find(&inst->ctrl_handler, id);
 	if (!ctrl) {
 		s_vpr_e(inst->sid,
@@ -1478,9 +1481,10 @@ static void msm_vidc_comm_update_ctrl_limits(struct msm_vidc_inst *inst)
 	msm_vidc_comm_update_ctrl(inst,
 			V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
 			&inst->capability.cap[CAP_HEVC_LEVEL]);
-	msm_vidc_comm_update_ctrl(inst,
-			V4L2_CID_MPEG_VIDC_VIDEO_VP9_LEVEL,
-			&inst->capability.cap[CAP_VP9_LEVEL]);
+	if (inst->session_type == MSM_VIDC_DECODER)
+		msm_vidc_comm_update_ctrl(inst,
+				V4L2_CID_MPEG_VIDC_VIDEO_VP9_LEVEL,
+				&inst->capability.cap[CAP_VP9_LEVEL]);
 	/*
 	 * Default value of level is unknown, but since we are not
 	 * using unknown value while updating level controls, we need

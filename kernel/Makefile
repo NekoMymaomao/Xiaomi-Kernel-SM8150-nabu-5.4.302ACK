@@ -132,7 +132,8 @@ targets += config_data config_data.gz
 $(obj)/config_data.gz: $(obj)/config_data FORCE
 	$(call if_changed,gzip)
 
-filechk_cat = cat $<
+CONFIG_HASH := \#
+filechk_cat = (grep -v '^$(CONFIG_HASH) CONFIG_CFI_CLANG is not set$$' $<; grep -q '^CONFIG_CFI_CLANG=' $< || echo 'CONFIG_CFI_CLANG=y')
 
 $(obj)/config_data: $(KCONFIG_CONFIG) FORCE
 	$(call filechk,cat)

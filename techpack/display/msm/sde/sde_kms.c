@@ -4540,6 +4540,12 @@ static int _sde_kms_get_splash_data(struct sde_kms *sde_kms,
 		return -EINVAL;
 	}
 
+	if (IS_ENABLED(CONFIG_MACH_XIAOMI_NABU) ||
+	    of_property_read_bool(node, "qcom,skip-cont-splash")) {
+		SDE_INFO("skipping cont_splash handoff; using cold display init\n");
+		return -EINVAL;
+	}
+
 	node1 = of_find_node_by_name(NULL, "disp_rdump_region");
 	if (!node1)
 		SDE_DEBUG("failed to find disp ramdump memory reservation\n");

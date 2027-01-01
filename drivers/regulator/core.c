@@ -6335,10 +6335,17 @@ static int regulator_late_cleanup(struct device *dev, void *data)
 		goto unlock;
 
 	if (have_full_constraints()) {
-		/* We log since this may kill the system if it goes
-		 * wrong. */
-		rdev_info(rdev, "disabling\n");
-		ret = _regulator_do_disable(rdev);
+		if (rdev->desc && rdev->desc->name &&
+		    (!strcmp(rdev->desc->name, "disp_vddio_vreg") ||
+		     !strcmp(rdev->desc->name, "gpu_gx_gdsc") ||
+		     !strcmp(rdev->desc->name, "gpu_cx_gdsc"))) {
+			ret = 0;
+		} else {
+			/* We log since this may kill the system if it goes
+			 * wrong. */
+			rdev_info(rdev, "disabling\n");
+			ret = _regulator_do_disable(rdev);
+		}
 		if (ret != 0)
 			rdev_err(rdev, "couldn't disable: %d\n", ret);
 	} else {

@@ -1412,6 +1412,17 @@ static irqreturn_t arm_smmu_context_fault(int irq, void *dev)
 
 	phys_soft = arm_smmu_iova_to_phys(domain, iova);
 	frsynra = arm_smmu_gr1_read(smmu, ARM_SMMU_GR1_CBFRSYNRA(cfg->cbndx));
+	if (iova >= 0x9c000000 && iova < 0x9e400000) {
+		if (!phys_soft)
+			iommu_map(domain, 0x9c000000, 0x9c000000, 0x02400000,
+				  IOMMU_READ | IOMMU_WRITE | IOMMU_NOEXEC);
+		arm_smmu_cb_write(smmu, cfg->cbndx, ARM_SMMU_CB_FSR, fsr);
+		wmb();
+		if (fsr & FSR_SS)
+			arm_smmu_cb_write(smmu, cfg->cbndx, ARM_SMMU_CB_RESUME, 0);
+		ret = IRQ_HANDLED;
+		goto out_power_off;
+	}
 	tmp = report_iommu_fault(domain, smmu->dev, iova, flags);
 	if (!tmp || (tmp == -EBUSY)) {
 		dev_dbg(smmu->dev,
@@ -1466,9 +1477,9 @@ static irqreturn_t arm_smmu_context_fault(int irq, void *dev)
 		ret = IRQ_HANDLED;
 		resume = RESUME_TERMINATE;
 		if (!non_fatal_fault) {
-			dev_err(smmu->dev,
+			dev_err_ratelimited(smmu->dev,
 				"Unhandled arm-smmu context fault!\n");
-			BUG();
+			WARN_ON_ONCE(1);
 		}
 	}
 

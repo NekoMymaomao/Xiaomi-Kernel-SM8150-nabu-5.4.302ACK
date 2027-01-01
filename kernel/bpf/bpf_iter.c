@@ -321,6 +321,9 @@ bool bpf_iter_prog_supported(struct bpf_prog *prog)
 	int prefix_len = strlen(prefix);
 	bool supported = false;
 
+	if (prog->aux->dst_prog)
+		return false;
+
 	if (strncmp(attach_fname, prefix, prefix_len))
 		return false;
 

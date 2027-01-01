@@ -184,7 +184,7 @@ enum iio_psy_property {
 	POWER_SUPPLY_PROP_PD_VOLTAGE_MIN,
 	POWER_SUPPLY_PROP_PD_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_REAL_TYPE,
-	POWER_SUPPLY_PROP_TYPEC_MODE,
+	USBPD_IIO_PROP_TYPEC_MODE,
 	POWER_SUPPLY_PROP_PE_START,
 	POWER_SUPPLY_IIO_PROP_MAX,
 };
@@ -3976,7 +3976,7 @@ static void psy_changed_notifier_work(struct work_struct *w)
 	int usb_extcon_state;
 
 	ret = usbpd_get_psy_iio_property(pd,
-			POWER_SUPPLY_PROP_TYPEC_MODE, &val);
+			USBPD_IIO_PROP_TYPEC_MODE, &val);
 	if (ret) {
 		usbpd_err(&pd->dev, "Unable to read USB TYPEC_MODE: %d\n", ret);
 		return;
@@ -5507,9 +5507,11 @@ struct usbpd *usbpd_create(struct device *parent,
 		pd->iio_channels[i] = devm_iio_channel_get(parent,
 						usbpd_iio_channel_map[i]);
 		if (IS_ERR(pd->iio_channels[i])) {
-			usbpd_err(&pd->dev, "failed to get %s iio channel\n",
-						usbpd_iio_channel_map[i]);
 			ret = PTR_ERR(pd->iio_channels[i]);
+			if (ret == -ENODEV)
+				ret = -EPROBE_DEFER;
+			usbpd_err(&pd->dev, "failed to get %s iio channel (rc=%d)\n",
+						usbpd_iio_channel_map[i], ret);
 			goto put_psy;
 		}
 	}

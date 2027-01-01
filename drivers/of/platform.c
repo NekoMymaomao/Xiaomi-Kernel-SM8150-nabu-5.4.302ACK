@@ -85,7 +85,8 @@ static void of_device_make_bus_id(struct device *dev)
 		 * uniqueness as we need. Make it the first component and return
 		 */
 		reg = of_get_property(node, "reg", NULL);
-		if (reg && (addr = of_translate_address(node, reg)) != OF_BAD_ADDR) {
+		if (reg && !of_device_is_compatible(node, "qcom,devfreq-icc-l3") &&
+		    (addr = of_translate_address(node, reg)) != OF_BAD_ADDR) {
 			dev_set_name(dev, dev_name(dev) ? "%llx.%pOFn:%s" : "%llx.%pOFn",
 				     addr, node, dev_name(dev));
 			return;

@@ -1477,7 +1477,40 @@ struct subsys_device *subsys_register(struct subsys_desc *desc)
 	spin_lock_init(&subsys->track.s_lock);
 	init_subsys_timer(desc);
 
-	subsys->id = ida_simple_get(&subsys_ida, 0, 0, GFP_KERNEL);
+	{
+		static const struct {
+			const char *name;
+			int id;
+		} fixed_ids[] = {
+			{ "modem",    0 },
+			{ "adsp",     1 },
+			{ "slpi",     2 },
+			{ "spss",     3 },
+			{ "npu",      4 },
+			{ "cdsp",     5 },
+			{ "venus",    6 },
+			{ "ipa_fws",  7 },
+			{ "a640_zap", 8 },
+		};
+		int fixed_id = -1, i;
+
+		for (i = 0; i < ARRAY_SIZE(fixed_ids); i++) {
+			if (desc->name && !strcmp(desc->name, fixed_ids[i].name)) {
+				fixed_id = fixed_ids[i].id;
+				break;
+			}
+		}
+		if (fixed_id >= 0)
+			subsys->id = ida_simple_get(&subsys_ida, fixed_id,
+						    fixed_id + 1, GFP_KERNEL);
+		else
+			subsys->id = ida_simple_get(&subsys_ida,
+						    ARRAY_SIZE(fixed_ids), 0,
+						    GFP_KERNEL);
+		if (subsys->id < 0)
+			subsys->id = ida_simple_get(&subsys_ida, 0, 0,
+						    GFP_KERNEL);
+	}
 	if (subsys->id < 0) {
 		ret = subsys->id;
 		kfree(subsys);

@@ -122,6 +122,19 @@ static struct bt_power_vreg_data bt_vregs_info_qca6xx0[] = {
 };
 
 // Regulator structure for WCN399x BT SoC series
+static struct bt_power bt_vreg_info_wcn3990_qca = {
+	.compatible = "qca,wcn3990",
+	.vregs = (struct bt_power_vreg_data []) {
+		{NULL, "qca,bt-vdd-core", 1800000, 1800000, 0, false, false,
+			{BT_VDD_CORE_LDO, BT_VDD_CORE_LDO_CURRENT}},
+		{NULL, "qca,bt-vdd-pa",   1304000, 1304000, 0, false, false,
+			{BT_VDD_PA_LDO, BT_VDD_PA_LDO_CURRENT}},
+		{NULL, "qca,bt-vdd-ldo",  3312000, 3312000, 0, false, false,
+			{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
+	},
+	.num_vregs = 3,
+};
+
 static struct bt_power bt_vreg_info_wcn399x = {
 	.compatible = "qcom,wcn3990",
 	.vregs = (struct bt_power_vreg_data []) {
@@ -185,6 +198,7 @@ static struct bt_power bt_vreg_info_wcn6750 = {
 static const struct of_device_id bt_power_match_table[] = {
 	{	.compatible = "qcom,qca6174", .data = &bt_vreg_info_qca6174},
 	{	.compatible = "qcom,wcn3990", .data = &bt_vreg_info_wcn399x},
+	{	.compatible = "qca,wcn3990", .data = &bt_vreg_info_wcn3990_qca},
 	{	.compatible = "qcom,qca6390", .data = &bt_vreg_info_qca6390},
 	{	.compatible = "qcom,qca6490", .data = &bt_vreg_info_qca6490},
 	{	.compatible = "qcom,wcn6750-bt", .data = &bt_vreg_info_wcn6750},

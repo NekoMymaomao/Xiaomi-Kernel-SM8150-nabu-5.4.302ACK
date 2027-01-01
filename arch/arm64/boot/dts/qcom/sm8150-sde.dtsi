@@ -479,7 +479,7 @@
 		};
 	};
 
-	mdss_dsi_phy0: qcom,mdss_dsi_phy0@ae94400 {
+	mdss_dsi_phy0: mdss_dsi0_pll: qcom,mdss_dsi_phy0@ae94400 {
 		compatible = "qcom,dsi-phy-v4.0";
 		label = "dsi-phy-0";
 		cell-index = <0>;
@@ -519,7 +519,7 @@
 		};
 	};
 
-	mdss_dsi_phy1: qcom,mdss_dsi_phy0@ae96400 {
+	mdss_dsi_phy1: mdss_dsi1_pll: qcom,mdss_dsi_phy0@ae96400 {
 		compatible = "qcom,dsi-phy-v4.0";
 		label = "dsi-phy-1";
 		cell-index = <1>;

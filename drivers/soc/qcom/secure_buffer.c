@@ -146,6 +146,8 @@ static int batched_hyp_assign(struct sg_table *table, u32 *source_vmids,
 	return ret;
 }
 
+#define SECURE_PAGE_MAGIC 0xEEEEEEEE
+
 static inline void set_each_page_of_sg(struct sg_table *table, u64 flag)
 {
 	struct scatterlist *sg;
@@ -156,12 +158,17 @@ static inline void set_each_page_of_sg(struct sg_table *table, u64 flag)
 		npages = sg->length / PAGE_SIZE;
 		if (sg->length % PAGE_SIZE)
 			npages++;
-		while (npages--)
-			set_page_private(nth_page(sg_page(sg), npages), flag);
+		while (npages--) {
+			struct page *page = nth_page(sg_page(sg), npages);
+
+			if (PageBuddy(page))
+				continue;
+			if (!flag && page_private(page) != SECURE_PAGE_MAGIC)
+				continue;
+			set_page_private(page, flag);
+		}
 	}
 }
-
-#define SECURE_PAGE_MAGIC 0xEEEEEEEE
 int page_accessible(unsigned long pfn)
 {
 	struct page *page = pfn_to_page(pfn);

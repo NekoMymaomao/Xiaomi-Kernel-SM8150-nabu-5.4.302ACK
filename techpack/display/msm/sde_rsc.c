@@ -1016,7 +1016,8 @@ int sde_rsc_client_state_update(struct sde_rsc_client *caller_client,
 	rsc->update_tcs_content = true;
 
 clk_disable:
-	if (rsc->current_state == SDE_RSC_IDLE_STATE)
+	if (rsc->current_state == SDE_RSC_IDLE_STATE &&
+	    atomic_read(&rsc->resource_refcount) > 0)
 		sde_rsc_resource_disable(rsc);
 end:
 	mutex_unlock(&rsc->client_lock);

@@ -1820,7 +1820,7 @@ bool is_chan_valid_fg_gen4(struct fg_gen4_chip *chip,
 						fg_gen4_ext_iio_chan_name[chan]);
 		if (IS_ERR(chip->ext_iio_chans[chan])) {
 			rc = PTR_ERR(chip->ext_iio_chans[chan]);
-			if (rc == -EPROBE_DEFER)
+			if (rc == -EPROBE_DEFER || rc == -ENODEV)
 				chip->ext_iio_chans[chan] = NULL;
 
 			pr_err("Failed to get IIO channel %s, rc=%d\n",

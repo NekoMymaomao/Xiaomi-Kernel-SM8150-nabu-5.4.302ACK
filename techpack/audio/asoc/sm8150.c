@@ -4138,7 +4138,7 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component,
 		return false;
 
 	return fsa4480_switch_event(pdata->fsa_handle, FSA_MIC_GND_SWAP);
-#if defined(CONFIG_MACH_XIAOMI_SM8150)
+#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_NABU)
 	} // git
 
 
@@ -6506,7 +6506,7 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(tert_mi2s_tx),
 	},
-#if !defined(CONFIG_MACH_XIAOMI_SM8150) || defined(CONFIG_MACH_XIAOMI_VAYU)
+#if !defined(CONFIG_MACH_XIAOMI_SM8150) || defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 	{
 		.name = LPASS_BE_QUAT_MI2S_RX,
 		.stream_name = "Quaternary MI2S Playback",
@@ -6559,7 +6559,7 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 
 };
 
-#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU)
+#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU) && !defined(CONFIG_MACH_XIAOMI_NABU)
 static struct snd_soc_dai_link quat_mi2s_rx_tfa9874_dai_links[] = {
 	{
 		.name = LPASS_BE_QUAT_MI2S_RX,
@@ -6705,7 +6705,7 @@ static struct snd_soc_dai_link msm_tavil_dai_links[
 			 ARRAY_SIZE(ext_disp_be_dai_link) +
 #endif /* CONFIG_AUDIO_QGKI */
 			 ARRAY_SIZE(msm_mi2s_be_dai_links) +
-#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU)
+#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU) && !defined(CONFIG_MACH_XIAOMI_NABU)
 			 ARRAY_SIZE(quat_mi2s_rx_tfa9874_dai_links) +
 #endif
 			 ARRAY_SIZE(msm_auxpcm_be_dai_links)];
@@ -6781,6 +6781,69 @@ err_mbhc_cal:
 err_pcm_runtime:
 	return ret;
 }
+
+#ifdef CONFIG_SND_SOC_CS35L41_V2
+static struct snd_soc_dai_link_component cs35l41_codec_components[4] = {
+	{ .dai_name = "cs35l41-pcm" },
+	{ .dai_name = "cs35l41-pcm" },
+	{ .dai_name = "cs35l41-pcm" },
+	{ .dai_name = "cs35l41-pcm" },
+};
+
+static struct snd_soc_codec_conf cs35l41_codec_conf[4] = {
+	{ .name_prefix = "TL" },
+	{ .name_prefix = "TR" },
+	{ .name_prefix = "BL" },
+	{ .name_prefix = "BR" },
+};
+
+static void sm8150_setup_cs35l41_quad(struct snd_soc_card *card,
+				      struct snd_soc_dai_link *links,
+				      int num_links)
+{
+	static const u32 addrs[4] = { 0x43, 0x41, 0x42, 0x40 };
+	struct device_node *np = NULL;
+	int found = 0, i;
+
+	for (i = 0; i < 4; i++) {
+		if (cs35l41_codec_components[i].of_node) {
+			of_node_put(cs35l41_codec_components[i].of_node);
+			cs35l41_codec_components[i].of_node = NULL;
+		}
+		cs35l41_codec_conf[i].of_node = NULL;
+	}
+
+	for_each_compatible_node(np, NULL, "cirrus,cs35l41") {
+		u32 reg = 0;
+
+		if (!of_device_is_available(np))
+			continue;
+		if (of_property_read_u32(np, "reg", &reg))
+			continue;
+		for (i = 0; i < 4; i++) {
+			if (reg == addrs[i] && !cs35l41_codec_components[i].of_node) {
+				cs35l41_codec_components[i].of_node = of_node_get(np);
+				cs35l41_codec_conf[i].of_node = cs35l41_codec_components[i].of_node;
+				found++;
+				break;
+			}
+		}
+	}
+
+	if (found != 4)
+		return;
+
+	for (i = 0; i < num_links; i++) {
+		if (links[i].id == MSM_BACKEND_DAI_QUAT_TDM_RX_0) {
+			links[i].codecs = cs35l41_codec_components;
+			links[i].num_codecs = 4;
+			card->codec_conf = cs35l41_codec_conf;
+			card->num_configs = 4;
+			break;
+		}
+	}
+}
+#endif
 
 struct snd_soc_card snd_soc_card_tavil_msm = {
 	.name		= "sm8150-tavil-snd-card",
@@ -6889,8 +6952,11 @@ static int msm_populate_dai_link_component_of_node(
 		codecs_enabled = 0;
 		if (dai_link[i].num_codecs > 1) {
 			for (j = 0; j < dai_link[i].num_codecs; j++) {
-				if (!dai_link[i].codecs[j].of_node)
+				if (!dai_link[i].codecs[j].of_node) {
+					if (dai_link[i].codecs[j].name)
+						codecs_enabled++;
 					continue;
+				}
 
 				np = dai_link[i].codecs[j].of_node;
 				if (!of_device_is_available(np)) {
@@ -6916,12 +6982,14 @@ static int msm_populate_dai_link_component_of_node(
 				}
 				index = 0;
 				for (j = 0; j < dai_link[i].num_codecs; j++) {
-					if(dai_link[i].codecs[j].of_node) {
+					if (dai_link[i].codecs[j].of_node ||
+					    dai_link[i].codecs[j].name) {
 						codecs_comp[index].of_node =
 						  dai_link[i].codecs[j].of_node;
 						codecs_comp[index].dai_name =
 						  dai_link[i].codecs[j].dai_name;
-						codecs_comp[index].name = NULL;
+						codecs_comp[index].name =
+						  dai_link[i].codecs[j].name;
 						index++;
 					}
 				}
@@ -7134,7 +7202,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			       sizeof(msm_mi2s_be_dai_links));
 			total_links += ARRAY_SIZE(msm_mi2s_be_dai_links);
 
-#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU)
+#if defined(CONFIG_MACH_XIAOMI_SM8150) && !defined(CONFIG_MACH_XIAOMI_VAYU) && !defined(CONFIG_MACH_XIAOMI_NABU)
 			if (get_hw_version_platform() == HARDWARE_PLATFORM_RAPHAEL) {
 				memcpy(msm_tavil_dai_links + total_links,
 					quat_mi2s_rx_tfa9874_dai_links,
@@ -7170,6 +7238,10 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 	}
 
 	if (card) {
+#ifdef CONFIG_SND_SOC_CS35L41_V2
+		if (card == &snd_soc_card_tavil_msm)
+			sm8150_setup_cs35l41_quad(card, dailink, total_links);
+#endif
 		card->dai_link = dailink;
 		card->num_links = total_links;
 	}
@@ -7459,6 +7531,33 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		goto err;
 	}
 
+	/*
+	 * Legacy 4.14/4.19 DTBOs chain ("AMICx", "MIC BIASy") + ("MIC BIASy", "<Mic>"),
+	 * whereas 5.4 wcd934x defines MIC BIAS as SND_SOC_DAPM_SUPPLY so non-supply
+	 * cannot feed into MIC BIAS. Rewrite legacy pairs to ("AMICx", "<Mic>") +
+	 * ("<Mic>", "MIC BIASy") matching 5.4 DAPM supply rules.
+	 */
+	if (card->of_dapm_routes && card->num_of_dapm_routes > 1) {
+		struct snd_soc_dapm_route *routes =
+			(struct snd_soc_dapm_route *)card->of_dapm_routes;
+		int r;
+
+		for (r = 0; r < card->num_of_dapm_routes - 1; r++) {
+			const char *bias = routes[r].source;
+			const char *mic = routes[r + 1].source;
+
+			if (bias && mic && routes[r + 1].sink &&
+			    !strncmp(bias, "MIC BIAS", 8) &&
+			    !strcmp(routes[r + 1].sink, bias) &&
+			    strncmp(mic, "MIC BIAS", 8)) {
+				routes[r].source = mic;
+				routes[r + 1].sink = mic;
+				routes[r + 1].source = bias;
+				r++;
+			}
+		}
+	}
+
 	ret = msm_populate_dai_link_component_of_node(card);
 	if (ret) {
 		ret = -EPROBE_DEFER;
@@ -7494,6 +7593,9 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	} else {
 		pdata->hph_en1_gpio_p = of_parse_phandle(pdev->dev.of_node,
 							"qcom,hph-gpio-en1", 0);
+		if (!pdata->hph_en1_gpio_p)
+			pdata->hph_en1_gpio_p = of_parse_phandle(pdev->dev.of_node,
+							"qcom,hph-en1-gpio", 0);
 		if (!pdata->hph_en1_gpio_p) {
 			dev_dbg(&pdev->dev, "property %s not detected in node %s\n",
 				"qcom,hph-gpio-en1",
@@ -7502,6 +7604,9 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 
 		pdata->hph_en0_gpio_p = of_parse_phandle(pdev->dev.of_node,
 							"qcom,hph-gpio-en0", 0);
+		if (!pdata->hph_en0_gpio_p)
+			pdata->hph_en0_gpio_p = of_parse_phandle(pdev->dev.of_node,
+							"qcom,hph-en0-gpio", 0);
 		if (!pdata->hph_en0_gpio_p) {
 			dev_dbg(&pdev->dev, "property %s not detected in node %s\n",
 				"qcom,hph-gpio-en0",

@@ -235,8 +235,6 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
-	panel->bl_config.bl_level = bl_lvl;
-
 	/* scale backlight */
 	bl_scale = panel->bl_config.bl_scale;
 	bl_temp = bl_lvl * bl_scale / MAX_BL_SCALE_LEVEL;
@@ -257,6 +255,8 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	rc = dsi_panel_set_backlight(panel, (u32)bl_temp);
 	if (rc)
 		DSI_ERR("unable to set backlight\n");
+	else
+		panel->bl_config.bl_level = bl_lvl;
 
 	rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_OFF);
@@ -3563,9 +3563,14 @@ static int dsi_display_get_clocks_count(struct dsi_display *display,
 	if (display->fw)
 		return dsi_parser_count_strings(display->parser_node,
 			dsi_clk_name);
-	else
-		return of_property_count_strings(display->panel_node,
+	else {
+		int count = of_property_count_strings(display->panel_node,
 			dsi_clk_name);
+		if (count <= 0 && display->disp_node)
+			count = of_property_count_strings(display->disp_node,
+				dsi_clk_name);
+		return count;
+	}
 }
 
 static void dsi_display_get_clock_name(struct dsi_display *display,
@@ -3575,9 +3580,13 @@ static void dsi_display_get_clock_name(struct dsi_display *display,
 	if (display->fw)
 		dsi_parser_read_string_index(display->parser_node,
 			dsi_clk_name, index, clk_name);
-	else
-		of_property_read_string_index(display->panel_node,
+	else {
+		int rc = of_property_read_string_index(display->panel_node,
 			dsi_clk_name, index, clk_name);
+		if (rc && display->disp_node)
+			of_property_read_string_index(display->disp_node,
+				dsi_clk_name, index, clk_name);
+	}
 }
 
 static int dsi_display_clocks_init(struct dsi_display *display)
@@ -4237,9 +4246,13 @@ static int dsi_display_get_phandle_index(
 	if (display->fw)
 		rc = dsi_parser_read_u32_array(display->parser_node,
 			propname, val, count);
-	else
+	else {
 		rc = of_property_read_u32_array(disp_node, propname,
 			val, count);
+		if (rc && display->disp_node)
+			rc = of_property_read_u32_array(display->disp_node,
+				propname, val, count);
+	}
 	if (rc)
 		goto end;
 
@@ -4257,9 +4270,14 @@ static int dsi_display_get_phandle_count(struct dsi_display *display,
 	if (display->fw)
 		return dsi_parser_count_u32_elems(display->parser_node,
 				propname);
-	else
-		return of_property_count_u32_elems(display->panel_node,
+	else {
+		int count = of_property_count_u32_elems(display->panel_node,
 				propname);
+		if (count <= 0 && display->disp_node)
+			count = of_property_count_u32_elems(display->disp_node,
+					propname);
+		return count;
+	}
 }
 
 static int dsi_display_parse_dt(struct dsi_display *display)
@@ -5534,6 +5552,25 @@ int dsi_display_cont_splash_config(void *dsi_display)
 		goto clk_manager_update;
 	}
 
+	if (display->ctrl[0].ctrl && display->ctrl[0].ctrl->hw.base) {
+		u32 ctrl0 = readl_relaxed(display->ctrl[0].ctrl->hw.base + 0x0004);
+		u32 scratch1 = readl_relaxed(display->ctrl[0].ctrl->hw.base + 0x01F8);
+		u32 ctrl1 = (display->ctrl_count > 1 && display->ctrl[1].ctrl &&
+			     display->ctrl[1].ctrl->hw.base) ?
+			    readl_relaxed(display->ctrl[1].ctrl->hw.base + 0x0004) : 0;
+		DSI_INFO("[%s] cont_splash hw: DSI_CTRL0=0x%x DSI_CTRL1=0x%x SCRATCH1=0x%x\n",
+				display->name, ctrl0, ctrl1, scratch1);
+		if (scratch1 != 0x1 && !(ctrl0 & BIT(0))) {
+			DSI_INFO("[%s] bootloader splash not active, forcing cold init\n",
+					display->name);
+			(void)dsi_display_clk_ctrl(display->dsi_clk_handle,
+					DSI_ALL_CLKS, DSI_CLK_OFF);
+			(void)dsi_pwr_enable_regulator(&display->panel->power_info, false);
+			rc = 0;
+			goto clk_manager_update;
+		}
+	}
+
 	mutex_unlock(&display->display_lock);
 
 	/* Set the current brightness level */
@@ -6292,9 +6329,12 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	mdp_node = of_parse_phandle(pdev->dev.of_node, "qcom,mdp", 0);
 	if (!mdp_node) {
-		DSI_ERR("mdp_node not found\n");
-		rc = -ENODEV;
-		goto end;
+		mdp_node = of_find_compatible_node(NULL, NULL, "qcom,sde-kms");
+		if (!mdp_node) {
+			DSI_ERR("mdp_node not found\n");
+			rc = -ENODEV;
+			goto end;
+		}
 	}
 
 	display->trusted_vm_env = of_property_read_bool(mdp_node,
@@ -6316,8 +6356,41 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 	boot_disp = &boot_displays[index];
 	node = pdev->dev.of_node;
 	if (boot_disp->boot_disp_en) {
+		struct device_node *disp_node = NULL;
+
+		if (of_find_property(node, "qcom,dsi-display-list", NULL)) {
+			int count = of_count_phandle_with_args(node,
+					"qcom,dsi-display-list", NULL);
+			int i;
+
+			for (i = 0; i < count; i++) {
+				struct device_node *np = of_parse_phandle(node,
+						"qcom,dsi-display-list", i);
+				const char *name = np ? of_get_property(np,
+						"label", NULL) : NULL;
+
+				if (name && !strcmp(boot_disp->name, name)) {
+					if (disp_node)
+						of_node_put(disp_node);
+					disp_node = np;
+					break;
+				}
+				if (!disp_node && np && of_property_read_bool(np,
+						"qcom,dsi-display-active"))
+					disp_node = np;
+				else if (np)
+					of_node_put(np);
+			}
+			if (disp_node) {
+				panel_node = of_parse_phandle(disp_node,
+						"qcom,dsi-panel", 0);
+				display->disp_node = disp_node;
+			}
+		}
+
 		/* The panel name should be same as UEFI name index */
-		panel_node = of_find_node_by_name(mdp_node, boot_disp->name);
+		if (!panel_node)
+			panel_node = of_find_node_by_name(mdp_node, boot_disp->name);
 		if (!panel_node)
 			DSI_WARN("panel_node %s not found\n", boot_disp->name);
 	} else {
@@ -6367,8 +6440,18 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	return 0;
 end:
-	if (display)
+	if (display) {
+		if (display->boot_disp && display->boot_disp->disp == display) {
+			display->boot_disp->disp = NULL;
+			display->boot_disp->node = NULL;
+		}
+		if (display->panel_node)
+			of_node_put(display->panel_node);
+		if (display->disp_node)
+			of_node_put(display->disp_node);
+		platform_set_drvdata(pdev, NULL);
 		devm_kfree(&pdev->dev, display);
+	}
 
 	return rc;
 }
@@ -6392,6 +6475,8 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 
 	/* decrement ref count */
 	of_node_put(display->panel_node);
+	if (display->disp_node)
+		of_node_put(display->disp_node);
 
 	if (display->dma_cmd_workq) {
 		flush_workqueue(display->dma_cmd_workq);
@@ -8682,6 +8767,16 @@ int dsi_display_enable(struct dsi_display *display)
 			DSI_ERR("[%s]failed to enable DSI video engine, rc=%d\n",
 			       display->name, rc);
 			goto error_disable_panel;
+		}
+		if (display->ctrl[0].ctrl && display->ctrl[0].ctrl->hw.base) {
+			void __iomem *b0 = display->ctrl[0].ctrl->hw.base;
+			DSI_INFO("[%s] cold_enable: CTRL0=0x%x STAT0=0x%x CPHY0=0x%x byte=%llu pclk=%llu\n",
+				display->name,
+				readl_relaxed(b0 + 0x0004),
+				readl_relaxed(b0 + 0x0008),
+				readl_relaxed(b0 + 0x02D4),
+				display->ctrl[0].ctrl->clk_freq.byte_clk_rate,
+				display->ctrl[0].ctrl->clk_freq.pix_clk_rate);
 		}
 	} else if (display->config.panel_mode == DSI_OP_CMD_MODE) {
 		DSI_DEBUG("%s:enable command timing eng\n", __func__);

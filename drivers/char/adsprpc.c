@@ -1203,6 +1203,19 @@ static int fastrpc_alloc_cma_memory(dma_addr_t *region_phys, void **vaddr,
 			dev_name(me->dev), size, dma_attr, PTR_ERR(*vaddr));
 		return -ENOBUFS;
 	}
+	if (me->range.size &&
+	    (*region_phys < me->range.addr ||
+	     *region_phys + size > me->range.addr + me->range.size)) {
+		ADSPRPC_ERR(
+			"CMA fallback phys %pad (size 0x%zx) outside adsp_region [0x%llx, 0x%llx); rejecting\n",
+			region_phys, size,
+			(unsigned long long)me->range.addr,
+			(unsigned long long)(me->range.addr + me->range.size));
+		dma_free_attrs(me->dev, size, *vaddr, *region_phys, dma_attr);
+		*vaddr = NULL;
+		*region_phys = 0;
+		return -ENOBUFS;
+	}
 	return 0;
 }
 
@@ -7173,6 +7186,8 @@ static int fastrpc_probe(struct platform_device *pdev)
 				goto bail;
 			me->range.addr = range.addr;
 			me->range.size = range.size;
+			pr_info("adsprpc: hyp_assign adsp_region [0x%llx, +0x%zx) OK\n",
+				(unsigned long long)me->range.addr, me->range.size);
 		}
 		ret = of_reserved_mem_device_init_by_idx(dev, dev->of_node, 0);
 		if (ret) {

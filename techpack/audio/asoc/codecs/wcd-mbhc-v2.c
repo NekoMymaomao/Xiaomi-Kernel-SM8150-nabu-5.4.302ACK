@@ -2095,11 +2095,12 @@ int wcd_mbhc_start(struct wcd_mbhc *mbhc, struct wcd_mbhc_config *mbhc_cfg)
 			mbhc->ext_iio_channels[i] = devm_iio_channel_get(card->dev,
 							wcd_mbhc_ext_iio_channel_map[i]);
 			if (IS_ERR(mbhc->ext_iio_channels[i])) {
-				dev_err(component->dev,
-						"%s: failed to get %s iio channel\n",
-						__func__, wcd_mbhc_ext_iio_channel_map[i]);
-				rc = PTR_ERR(mbhc->ext_iio_channels[i]);
-				return rc;
+				dev_warn(component->dev,
+						"%s: %s iio channel unavailable (%ld), continuing\n",
+						__func__, wcd_mbhc_ext_iio_channel_map[i],
+						PTR_ERR(mbhc->ext_iio_channels[i]));
+				mbhc->ext_iio_channels[i] = NULL;
+				continue;
 			}
 		}
 #ifndef CONFIG_MACH_XIAOMI_SM8150
@@ -2198,7 +2199,18 @@ int wcd_mbhc_start(struct wcd_mbhc *mbhc, struct wcd_mbhc_config *mbhc_cfg)
 #endif
 		mbhc->fsa_nb.notifier_call = wcd_mbhc_usbc_ana_event_handler;
 		mbhc->fsa_nb.priority = 0;
-		rc = fsa4480_reg_notifier(&mbhc->fsa_nb, mbhc->fsa_np);
+		if (mbhc->fsa_np) {
+			rc = fsa4480_reg_notifier(&mbhc->fsa_nb, mbhc->fsa_np);
+			if (rc) {
+				dev_warn(card->dev, "%s: fsa4480_reg_notifier failed (%d), continuing\n",
+					 __func__, rc);
+				rc = 0;
+			}
+		} else {
+			dev_warn(card->dev, "%s: skip fsa4480_reg_notifier (no fsa_np)\n",
+				 __func__);
+			rc = 0;
+		}
 #ifdef CONFIG_MACH_XIAOMI_SM8150
 		} else {
 			mbhc->psy_nb.notifier_call = wcd_mbhc_usbc_ana_event_changed;

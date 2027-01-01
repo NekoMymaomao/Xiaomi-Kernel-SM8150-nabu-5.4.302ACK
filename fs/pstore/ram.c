@@ -19,6 +19,7 @@
 #include <linux/slab.h>
 #include <linux/compiler.h>
 #include <linux/pstore_ram.h>
+#include <linux/memblock.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <soc/qcom/minidump.h>
@@ -1021,6 +1022,49 @@ static void __init ramoops_register_dummy(void)
 		ramoops_unregister_dummy();
 	}
 }
+
+static struct ramoops_platform_data nabu_ramoops_data;
+
+static struct platform_device nabu_ramoops_dev = {
+	.name = "ramoops",
+	.dev = {
+		.platform_data = &nabu_ramoops_data,
+	},
+};
+
+static int __init ramoops_memreserve(char *p)
+{
+	unsigned long size;
+
+	if (!p)
+		return 1;
+
+	size = memparse(p, &p) & PAGE_MASK;
+	nabu_ramoops_data.mem_size = size;
+	nabu_ramoops_data.mem_address = 0xB0000000;
+	nabu_ramoops_data.console_size = size / 2;
+	nabu_ramoops_data.pmsg_size = size / 2;
+	nabu_ramoops_data.dump_oops = 1;
+
+	pr_info("msm_reserve_ramoops_memory addr=%llx,size=%lx\n",
+		nabu_ramoops_data.mem_address, nabu_ramoops_data.mem_size);
+
+	memblock_reserve(nabu_ramoops_data.mem_address, nabu_ramoops_data.mem_size);
+
+	return 0;
+}
+early_param("ramoops_memreserve", ramoops_memreserve);
+
+static int __init msm_register_ramoops_device(void)
+{
+	if (nabu_ramoops_data.mem_size) {
+		pr_info("msm_register_ramoops_device\n");
+		if (platform_device_register(&nabu_ramoops_dev))
+			pr_info("Unable to register ramoops platform device\n");
+	}
+	return 0;
+}
+core_initcall(msm_register_ramoops_device);
 
 static int __init ramoops_init(void)
 {

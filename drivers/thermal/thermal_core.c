@@ -1945,6 +1945,78 @@ thermal_board_sensor_temp_store(struct device *dev,
 static DEVICE_ATTR(board_sensor_temp, 0664,
 		thermal_board_sensor_temp_show, thermal_board_sensor_temp_store);
 
+static int cpu_nolimit_temp;
+static ssize_t thermal_cpu_nolimit_temp_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", cpu_nolimit_temp);
+}
+static ssize_t thermal_cpu_nolimit_temp_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val) == 0)
+		cpu_nolimit_temp = val;
+	return len;
+}
+static DEVICE_ATTR(cpu_nolimit_temp, 0664,
+		thermal_cpu_nolimit_temp_show, thermal_cpu_nolimit_temp_store);
+
+static int board_sensor_temp_comp;
+static ssize_t thermal_board_sensor_temp_comp_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", board_sensor_temp_comp);
+}
+static ssize_t thermal_board_sensor_temp_comp_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val) == 0)
+		board_sensor_temp_comp = val;
+	return len;
+}
+static DEVICE_ATTR(board_sensor_temp_comp, 0664,
+		thermal_board_sensor_temp_comp_show, thermal_board_sensor_temp_comp_store);
+
+static int wifi_limit;
+static ssize_t thermal_wifi_limit_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", wifi_limit);
+}
+static ssize_t thermal_wifi_limit_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val) == 0)
+		wifi_limit = val;
+	return len;
+}
+static DEVICE_ATTR(wifi_limit, 0664,
+		thermal_wifi_limit_show, thermal_wifi_limit_store);
+
+static int balance_mode;
+static ssize_t thermal_balance_mode_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", balance_mode);
+}
+static ssize_t thermal_balance_mode_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val) == 0)
+		balance_mode = val;
+	return len;
+}
+static DEVICE_ATTR(balance_mode, 0664,
+		thermal_balance_mode_show, thermal_balance_mode_store);
+
 static int create_thermal_message_node(void)
 {
 	int ret = 0;
@@ -1982,6 +2054,22 @@ static int create_thermal_message_node(void)
 		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_board_sensor_temp.attr);
 		if (ret < 0)
 			pr_warn("Thermal: create board sensor temp node failed\n");
+
+		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_cpu_nolimit_temp.attr);
+		if (ret < 0)
+			pr_warn("Thermal: create cpu_nolimit_temp node failed\n");
+
+		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_board_sensor_temp_comp.attr);
+		if (ret < 0)
+			pr_warn("Thermal: create board_sensor_temp_comp node failed\n");
+
+		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_wifi_limit.attr);
+		if (ret < 0)
+			pr_warn("Thermal: create wifi_limit node failed\n");
+
+		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_balance_mode.attr);
+		if (ret < 0)
+			pr_warn("Thermal: create balance_mode node failed\n");
 	}
 
 	return ret;
@@ -1993,6 +2081,10 @@ static void destroy_thermal_message_node(void)
 	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_temp_state.attr);
 	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_boost.attr);
 	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_sconfig.attr);
+	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_balance_mode.attr);
+	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_wifi_limit.attr);
+	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_board_sensor_temp_comp.attr);
+	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_cpu_nolimit_temp.attr);
 	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_board_sensor_temp.attr);
 	sysfs_remove_file(&thermal_message_dev.kobj, &dev_attr_board_sensor.attr);
 #if defined(CONFIG_MACH_XIAOMI_SM8150) && defined(CONFIG_DRM)

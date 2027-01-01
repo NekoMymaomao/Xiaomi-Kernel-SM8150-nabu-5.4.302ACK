@@ -169,6 +169,9 @@ static int msm_smmu_one_to_one_map(struct msm_mmu *mmu, uint32_t iova,
 	if (!client || !client->domain)
 		return -ENODEV;
 
+	if (iommu_iova_to_phys(client->domain, dest_address) == dest_address)
+		return 0;
+
 	ret = iommu_map(client->domain, dest_address, dest_address,
 			size, prot);
 	if (ret)

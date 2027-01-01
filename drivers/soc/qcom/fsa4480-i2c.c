@@ -180,7 +180,12 @@ static int fsa4480_usbc_analog_setup_switches_psupply(
 	if (!dev)
 		return -EINVAL;
 
-	rc = iio_read_channel_processed(fsa_priv->iio_ch, &mode.intval);
+	if (IS_ERR_OR_NULL(fsa_priv->iio_ch)) {
+		mode.intval = TYPEC_ACCESSORY_NONE;
+		rc = 0;
+	} else {
+		rc = iio_read_channel_processed(fsa_priv->iio_ch, &mode.intval);
+	}
 
 	mutex_lock(&fsa_priv->notification_lock);
 	/* get latest mode again within locked context */
@@ -478,12 +483,13 @@ static int fsa4480_probe(struct i2c_client *i2c,
 		fsa_priv->use_powersupply = 0;
 		rc = register_ucsi_glink_notifier(&fsa_priv->nb);
 		if (rc) {
-			dev_err(fsa_priv->dev,
-			  "%s: ucsi glink notifier registration failed: %d\n",
+			dev_warn(fsa_priv->dev,
+			  "%s: ucsi glink unavailable (%d), falling back to power_supply\n",
 			  __func__, rc);
-			goto err_data;
+			use_powersupply = 1;
 		}
-	} else {
+	}
+	if (use_powersupply) {
 		fsa_priv->use_powersupply = 1;
 		fsa_priv->usb_psy = power_supply_get_by_name("usb");
 		if (!fsa_priv->usb_psy) {
@@ -495,11 +501,11 @@ static int fsa4480_probe(struct i2c_client *i2c,
 		}
 
 		fsa_priv->iio_ch = iio_channel_get(fsa_priv->dev, "typec_mode");
-		if (!fsa_priv->iio_ch) {
-			dev_err(fsa_priv->dev,
-				"%s: iio_channel_get failed for typec_mode\n",
-				__func__);
-			goto err_supply;
+		if (IS_ERR_OR_NULL(fsa_priv->iio_ch)) {
+			dev_warn(fsa_priv->dev,
+				"%s: typec_mode iio channel unavailable (%ld), continuing\n",
+				__func__, PTR_ERR_OR_ZERO(fsa_priv->iio_ch));
+			fsa_priv->iio_ch = NULL;
 		}
 		rc = power_supply_reg_notifier(&fsa_priv->nb);
 		if (rc) {

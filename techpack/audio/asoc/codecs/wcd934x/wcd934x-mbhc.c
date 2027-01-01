@@ -875,7 +875,7 @@ static bool tavil_is_anc_on(struct wcd_mbhc *mbhc)
 	return anc_on;
 }
 
-#if defined(CONFIG_MACH_XIAOMI_VAYU)
+#if defined(CONFIG_MACH_XIAOMI_VAYU) || defined(CONFIG_MACH_XIAOMI_NABU)
 static void tavil_mute_hs_tx(struct snd_soc_component *component)
 {
 	snd_soc_component_update_bits(component, WCD934X_CDC_TX0_TX_PATH_CTL, 0x10, 0x10);

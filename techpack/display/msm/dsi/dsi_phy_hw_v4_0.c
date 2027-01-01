@@ -218,7 +218,8 @@ static void dsi_phy_hw_cphy_enable(struct dsi_phy_hw *phy,
 	u32 data;
 	u32 minor_ver = 0;
 	/* For C-PHY, no low power settings for lower clk rate */
-	u32 vreg_ctrl_0 = 0x51;
+	u32 vreg_ctrl_0 = ((phy->version == DSI_PHY_VERSION_4_1) ||
+			(phy->version == DSI_PHY_VERSION_4_2)) ? 0x51 : 0x5A;
 	u32 glbl_str_swi_cal_sel_ctrl = 0;
 	u32 glbl_hstx_str_ctrl_0 = 0;
 	u32 glbl_rescode_top_ctrl = 0;
@@ -267,12 +268,19 @@ static void dsi_phy_hw_cphy_enable(struct dsi_phy_hw *phy,
 
 	/* Enable LDO */
 	DSI_W32(phy, DSIPHY_CMN_VREG_CTRL_0, vreg_ctrl_0);
-	DSI_W32(phy, DSIPHY_CMN_VREG_CTRL_1, 0x55);
+	DSI_W32(phy, DSIPHY_CMN_VREG_CTRL_1,
+			((phy->version == DSI_PHY_VERSION_4_1) ||
+			 (phy->version == DSI_PHY_VERSION_4_2)) ? 0x55 : 0x5c);
 	DSI_W32(phy, DSIPHY_CMN_GLBL_STR_SWI_CAL_SEL_CTRL,
 					glbl_str_swi_cal_sel_ctrl);
 	DSI_W32(phy, DSIPHY_CMN_GLBL_HSTX_STR_CTRL_0, glbl_hstx_str_ctrl_0);
-	DSI_W32(phy, DSIPHY_CMN_GLBL_PEMPH_CTRL_0, 0x11);
-	DSI_W32(phy, DSIPHY_CMN_GLBL_PEMPH_CTRL_1, 0x01);
+	if ((phy->version == DSI_PHY_VERSION_4_1) ||
+	    (phy->version == DSI_PHY_VERSION_4_2)) {
+		DSI_W32(phy, DSIPHY_CMN_GLBL_PEMPH_CTRL_0, 0x11);
+		DSI_W32(phy, DSIPHY_CMN_GLBL_PEMPH_CTRL_1, 0x01);
+	} else {
+		DSI_W32(phy, DSIPHY_CMN_GLBL_PEMPH_CTRL_0, 0x00);
+	}
 	DSI_W32(phy, DSIPHY_CMN_GLBL_RESCODE_OFFSET_TOP_CTRL,
 			glbl_rescode_top_ctrl);
 	DSI_W32(phy, DSIPHY_CMN_GLBL_RESCODE_OFFSET_BOT_CTRL,

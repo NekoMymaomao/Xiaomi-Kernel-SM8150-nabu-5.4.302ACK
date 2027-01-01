@@ -118,11 +118,42 @@ int msm_vidc_enum_fmt(void *instance, struct v4l2_fmtdesc *f)
 }
 EXPORT_SYMBOL(msm_vidc_enum_fmt);
 
+static u32 msm_vidc_map_legacy_cid(u32 id)
+{
+	switch (id) {
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 4):
+		return V4L2_CID_MPEG_VIDC_VIDEO_FRAME_RATE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 6):
+		return V4L2_CID_MPEG_VIDEO_GOP_SIZE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 7):
+		return V4L2_CID_MPEG_VIDEO_B_FRAMES;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 8):
+		return V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 22):
+		return V4L2_CID_MPEG_VIDC_VIDEO_STREAM_OUTPUT_MODE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 40):
+		return V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 66):
+		return V4L2_CID_MPEG_VIDEO_VP9_PROFILE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 129):
+		return V4L2_CID_MPEG_VIDC_COMPRESSION_QUALITY;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 130):
+		return V4L2_CID_MPEG_VIDC_IMG_GRID_SIZE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 132):
+		return V4L2_CID_MPEG_VIDC_VIDEO_ROI_TYPE;
+	case (V4L2_CID_MPEG_MSM_VIDC_BASE + 167):
+		return V4L2_CID_MPEG_VIDC_VENC_COMPLEXITY;
+	default:
+		return id;
+	}
+}
+
 int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *q_ctrl)
 {
 	int rc = 0;
 	struct msm_vidc_inst *inst = instance;
 	struct v4l2_ctrl *ctrl;
+	u32 cid;
 
 	if (!inst || !q_ctrl) {
 		d_vpr_e("%s: invalid params %pK %pK\n",
@@ -130,7 +161,8 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *q_ctrl)
 		return -EINVAL;
 	}
 
-	ctrl = v4l2_ctrl_find(&inst->ctrl_handler, q_ctrl->id);
+	cid = msm_vidc_map_legacy_cid(q_ctrl->id);
+	ctrl = v4l2_ctrl_find(&inst->ctrl_handler, cid);
 	if (!ctrl) {
 		s_vpr_e(inst->sid, "%s: get_ctrl failed for id %d\n",
 			__func__, q_ctrl->id);
@@ -245,33 +277,231 @@ EXPORT_SYMBOL(msm_vidc_g_fmt);
 int msm_vidc_s_ctrl(void *instance, struct v4l2_control *control)
 {
 	struct msm_vidc_inst *inst = instance;
+	struct v4l2_control mapped;
+	int rc;
 
 	if (!inst || !control)
 		return -EINVAL;
 
-	return msm_comm_s_ctrl(instance, control);
+	if (control->id == V4L2_CID_MIN_BUFFERS_FOR_CAPTURE) {
+		struct msm_vidc_format *fmt = &inst->fmts[OUTPUT_PORT];
+		if (control->value < SINGLE_OUTPUT_BUFFER ||
+		    control->value > MAX_NUM_OUTPUT_BUFFERS)
+			return -EINVAL;
+		fmt->count_min_host = max_t(u32, fmt->count_min_host,
+					    control->value);
+		fmt->count_actual = max_t(u32, fmt->count_actual,
+					  fmt->count_min_host);
+		return 0;
+	}
+	if (control->id == V4L2_CID_MIN_BUFFERS_FOR_OUTPUT) {
+		struct msm_vidc_format *fmt = &inst->fmts[INPUT_PORT];
+		if (control->value < SINGLE_INPUT_BUFFER ||
+		    control->value > MAX_NUM_INPUT_BUFFERS)
+			return -EINVAL;
+		fmt->count_min_host = max_t(u32, fmt->count_min_host,
+					    control->value);
+		fmt->count_actual = max_t(u32, fmt->count_actual,
+					  fmt->count_min_host);
+		return 0;
+	}
+
+	mapped = *control;
+	mapped.id = msm_vidc_map_legacy_cid(control->id);
+	if (control->id == (V4L2_CID_MPEG_MSM_VIDC_BASE + 130)) {
+		mapped.value = control->value ? 512 : 0;
+	} else if (control->id == (V4L2_CID_MPEG_MSM_VIDC_BASE + 40)) {
+		if (control->value == 1)
+			mapped.value = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10;
+		else if (control->value == 2)
+			mapped.value = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE;
+	} else if (control->id == V4L2_CID_MPEG_VIDEO_BITRATE_MODE) {
+		/* 4.14: VBR=0 CBR=1 MBR=2 RC_OFF=3 CBR_VFR=4 MBR_VFR=5 CQ=6 */
+		switch (control->value) {
+		case 0:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_VBR;
+			break;
+		case 1:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_CBR;
+			break;
+		case 2:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_MBR;
+			break;
+		case 3: {
+			struct v4l2_control rc_en = {
+				.id = V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE,
+				.value = 0,
+			};
+			return msm_comm_s_ctrl(inst, &rc_en);
+		}
+		case 4:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_CBR_VFR;
+			break;
+		case 5:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_MBR_VFR;
+			break;
+		case 6:
+			mapped.value = V4L2_MPEG_VIDEO_BITRATE_MODE_CQ;
+			break;
+		default:
+			break;
+		}
+		if (inst->rc_type == RATE_CONTROL_OFF) {
+			struct v4l2_control rc_en = {
+				.id = V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE,
+				.value = 1,
+			};
+			msm_comm_s_ctrl(inst, &rc_en);
+		}
+	}
+	rc = msm_comm_s_ctrl(inst, &mapped);
+	if (!rc && control->id != V4L2_CID_MPEG_VIDEO_BITRATE_MODE &&
+	    control->id != (V4L2_CID_MPEG_MSM_VIDC_BASE + 130) &&
+	    control->id != (V4L2_CID_MPEG_MSM_VIDC_BASE + 40))
+		control->value = mapped.value;
+	if (rc)
+		s_vpr_e(inst->sid, "%s: failed id=%#x (mapped=%#x) val=%d rc=%d\n",
+			__func__, control->id, mapped.id, control->value, rc);
+	return rc;
 }
 EXPORT_SYMBOL(msm_vidc_s_ctrl);
+
+int msm_vidc_s_ext_ctrl(void *instance, struct v4l2_ext_controls *a)
+{
+	struct msm_vidc_inst *inst = instance;
+	struct v4l2_control ctrl;
+	u32 i;
+	int rc = 0;
+
+	if (!inst || !a)
+		return -EINVAL;
+
+	for (i = 0; i < a->count; i++) {
+		ctrl.id = a->controls[i].id;
+		ctrl.value = a->controls[i].value;
+		rc = msm_vidc_s_ctrl(inst, &ctrl);
+		if (rc) {
+			a->error_idx = i;
+			break;
+		}
+		a->controls[i].value = ctrl.value;
+	}
+	return rc;
+}
+EXPORT_SYMBOL(msm_vidc_s_ext_ctrl);
 
 int msm_vidc_g_ctrl(void *instance, struct v4l2_control *control)
 {
 	struct msm_vidc_inst *inst = instance;
 	struct v4l2_ctrl *ctrl = NULL;
+	u32 cid;
 	int rc = 0;
 
 	if (!inst || !control)
 		return -EINVAL;
 
-	ctrl = v4l2_ctrl_find(&inst->ctrl_handler, control->id);
+	cid = msm_vidc_map_legacy_cid(control->id);
+	ctrl = v4l2_ctrl_find(&inst->ctrl_handler, cid);
 	if (ctrl) {
 		rc = try_get_ctrl_for_instance(inst, ctrl);
-		if (!rc)
-			control->value = ctrl->val;
+		if (!rc) {
+			if (control->id == V4L2_CID_MPEG_VIDEO_BITRATE_MODE) {
+				if (inst->rc_type == RATE_CONTROL_OFF)
+					control->value = 3;
+				else if (ctrl->val == V4L2_MPEG_VIDEO_BITRATE_MODE_MBR)
+					control->value = 2;
+				else if (ctrl->val == V4L2_MPEG_VIDEO_BITRATE_MODE_CBR_VFR)
+					control->value = 4;
+				else if (ctrl->val == V4L2_MPEG_VIDEO_BITRATE_MODE_MBR_VFR)
+					control->value = 5;
+				else if (ctrl->val == V4L2_MPEG_VIDEO_BITRATE_MODE_CQ)
+					control->value = 6;
+				else
+					control->value = ctrl->val;
+			} else {
+				control->value = ctrl->val;
+			}
+		}
 	}
 
 	return rc;
 }
 EXPORT_SYMBOL(msm_vidc_g_ctrl);
+
+int msm_vidc_g_ext_ctrl(void *instance, struct v4l2_ext_controls *a)
+{
+	struct msm_vidc_inst *inst = instance;
+	struct v4l2_control ctrl;
+	u32 i;
+	int rc = 0;
+
+	if (!inst || !a)
+		return -EINVAL;
+
+	for (i = 0; i < a->count; i++) {
+		ctrl.id = a->controls[i].id;
+		ctrl.value = 0;
+		rc = msm_vidc_g_ctrl(inst, &ctrl);
+		if (rc) {
+			a->error_idx = i;
+			break;
+		}
+		a->controls[i].value = ctrl.value;
+	}
+	return rc;
+}
+EXPORT_SYMBOL(msm_vidc_g_ext_ctrl);
+
+int msm_vidc_s_parm(void *instance, struct v4l2_streamparm *a)
+{
+	struct msm_vidc_inst *inst = instance;
+	u32 num = 0, den = 0;
+
+	if (!inst || !a)
+		return -EINVAL;
+
+	if (a->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+		num = a->parm.output.timeperframe.numerator;
+		den = a->parm.output.timeperframe.denominator;
+	} else if (a->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+		num = a->parm.capture.timeperframe.numerator;
+		den = a->parm.capture.timeperframe.denominator;
+	}
+	if (num && den) {
+		u64 fps_q16 = ((u64)den << 16);
+		do_div(fps_q16, num);
+		if (fps_q16)
+			inst->clk_data.frame_rate = (u32)fps_q16;
+	}
+	return 0;
+}
+EXPORT_SYMBOL(msm_vidc_s_parm);
+
+int msm_vidc_g_parm(void *instance, struct v4l2_streamparm *a)
+{
+	struct msm_vidc_inst *inst = instance;
+
+	if (!inst || !a)
+		return -EINVAL;
+	return 0;
+}
+EXPORT_SYMBOL(msm_vidc_g_parm);
+
+int msm_vidc_g_selection(void *instance, struct v4l2_selection *s)
+{
+	struct msm_vidc_inst *inst = instance;
+	struct v4l2_format *f;
+
+	if (!inst || !s)
+		return -EINVAL;
+	f = &inst->fmts[OUTPUT_PORT].v4l2_fmt;
+	s->r.left = 0;
+	s->r.top = 0;
+	s->r.width = f->fmt.pix_mp.width;
+	s->r.height = f->fmt.pix_mp.height;
+	return 0;
+}
+EXPORT_SYMBOL(msm_vidc_g_selection);
 
 int msm_vidc_reqbufs(void *instance, struct v4l2_requestbuffers *b)
 {

@@ -12,4 +12,16 @@ config ONEWIRE_GPIO
 	help
 	  It's an onewire driver.
 
+config BATT_VERIFY_BY_DS28E16_NABU
+	bool "Support dual ds28e16 (master/slave) as encryption IC for nabu"
+	default n
+	help
+	  It needs onewire physical controllers to work.
+
+config ONEWIRE_GPIO_NABU
+	bool "Support dual Onewire Driver for nabu"
+	default n
+	help
+	  Dual onewire driver for nabu.
+
 endmenu

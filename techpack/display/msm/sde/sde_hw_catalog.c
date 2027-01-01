@@ -3983,6 +3983,8 @@ static int sde_parse_reg_dma_dt(struct device_node *np,
 						REG_DMA_TRIGGER_OFF, 0);
 	sde_cfg->dma_cfg.broadcast_disabled = PROP_VALUE_ACCESS(prop_value,
 						REG_DMA_BROADCAST_DISABLED, 0);
+	if (sde_cfg->dma_cfg.version == 0x10001)
+		sde_cfg->dma_cfg.broadcast_disabled = 1;
 	sde_cfg->dma_cfg.xin_id = PROP_VALUE_ACCESS(prop_value,
 						REG_DMA_XIN_ID, 0);
 	sde_cfg->dma_cfg.clk_ctrl = SDE_CLK_CTRL_LUTDMA;

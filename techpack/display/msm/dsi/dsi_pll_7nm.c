@@ -539,6 +539,11 @@ static void dsi_pll_setup_config(struct dsi_pll_7nm *pll,
 	config->enable_ssc = rsc->ssc_en;
 	config->ssc_center = rsc->ssc_center;
 
+	if (pll->cphy_enabled) {
+		config->enable_ssc = false;
+		pr_info("[7nm] disable pll ssc %d\n", config->enable_ssc);
+	}
+
 	if (config->enable_ssc) {
 		if (rsc->ssc_freq)
 			config->ssc_freq = rsc->ssc_freq;
@@ -706,6 +711,8 @@ static void dsi_pll_config_hzindep_reg(struct dsi_pll_7nm *pll,
 
 	if (dsi_pll_7nm_is_hw_revision_v1(rsc))
 		DSI_PLL_REG_W(pll_base, PLL_GEAR_BAND_SELECT_CONTROLS, 0x21);
+	else if (dsi_pll_7nm_is_hw_revision_v2(rsc))
+		DSI_PLL_REG_W(pll_base, PLL_GEAR_BAND_SELECT_CONTROLS, 0x22);
 
 	DSI_PLL_REG_W(pll_base, PLL_ANALOG_CONTROLS_FIVE, 0x01);
 	DSI_PLL_REG_W(pll_base, PLL_ANALOG_CONTROLS_TWO, 0x03);

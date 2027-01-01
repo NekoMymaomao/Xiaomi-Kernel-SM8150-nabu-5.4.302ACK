@@ -14,6 +14,8 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/iio/consumer.h>
+#include <linux/iio/driver.h>
+#include <linux/iio/machine.h>
 #include <linux/qpnp/qpnp-pbs.h>
 #include <linux/thermal.h>
 #ifdef CONFIG_MACH_XIAOMI_SM8150
@@ -7043,6 +7045,30 @@ static int fg_gen4_init_iio_psy(struct fg_gen4_chip *chip,
 	return rc;
 }
 
+
+static struct iio_map fg_gen4_smb5_iio_maps[] = {
+	IIO_MAP("debug_battery", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "debug_battery"),
+	IIO_MAP("capacity", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "capacity"),
+	IIO_MAP("real_capacity", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "real_capacity"),
+	IIO_MAP("cc_soc", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "cc_soc"),
+	IIO_MAP("current_now", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "current_now"),
+	IIO_MAP("voltage_now", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "voltage_now"),
+	IIO_MAP("voltage_max", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "voltage_max"),
+	IIO_MAP("charge_full", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "charge_full"),
+	IIO_MAP("resistance_id", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "resistance_id"),
+	IIO_MAP("temp", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "temp"),
+	IIO_MAP("charge_counter", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "charge_counter"),
+	IIO_MAP("cycle_count", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "cycle_count"),
+	IIO_MAP("charge_full_design", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "charge_full_design"),
+	IIO_MAP("time_to_full_now", "c440000.qcom,spmi:qcom,pm8150b@2:qcom,qpnp-smb5", "time_to_full_now"),
+	{ }
+};
+
+static void fg_gen4_iio_map_unreg(void *data)
+{
+	iio_map_array_unregister(data);
+}
+
 static int fg_gen4_probe(struct platform_device *pdev)
 {
 	struct fg_gen4_chip *chip;
@@ -7316,6 +7342,12 @@ static int fg_gen4_probe(struct platform_device *pdev)
 				msecs_to_jiffies(RESTART_FG_START_WORK_MS));
 #endif
 
+	rc = iio_map_array_register(indio_dev, fg_gen4_smb5_iio_maps);
+	if (rc < 0)
+		dev_warn(fg->dev, "fg_gen4 iio_map_array_register failed rc=%d\n", rc);
+	else
+		devm_add_action_or_reset(fg->dev, fg_gen4_iio_map_unreg, indio_dev);
+
 	pr_debug("FG GEN4 driver probed successfully\n");
 	return 0;
 exit:
@@ -7439,6 +7471,10 @@ static const struct dev_pm_ops fg_gen4_pm_ops = {
 static const struct of_device_id fg_gen4_match_table[] = {
 	{
 		.compatible = "qcom,pm8150b-v2-fg-gen4",
+		.data = (void *)PM8150B_V2,
+	},
+	{
+		.compatible = "qcom,fg-gen4",
 		.data = (void *)PM8150B_V2,
 	},
 	{

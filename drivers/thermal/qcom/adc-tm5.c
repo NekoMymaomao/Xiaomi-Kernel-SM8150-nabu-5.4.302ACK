@@ -970,6 +970,8 @@ static int adc_tm5_register_interrupts(struct adc_tm_chip *chip)
 	pdev = to_platform_device(chip->dev);
 
 	irq = platform_get_irq_byname(pdev, "threshold");
+	if (irq < 0)
+		irq = platform_get_irq_byname(pdev, "thr-int-en");
 	if (irq < 0) {
 		dev_err(&pdev->dev, "failed to get irq %s\n",
 			"threshold");

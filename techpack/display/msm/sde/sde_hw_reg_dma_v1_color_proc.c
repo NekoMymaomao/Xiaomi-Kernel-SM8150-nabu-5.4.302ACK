@@ -1327,6 +1327,12 @@ void reg_dmav1_setup_dspp_pcc_common(struct sde_hw_dspp *ctx, void *cfg)
 	}
 
 	pcc_cfg = hw_cfg->payload;
+	if (!pcc_cfg->r.c && !pcc_cfg->r.r && !pcc_cfg->r.g && !pcc_cfg->r.b &&
+	    !pcc_cfg->g.c && !pcc_cfg->g.r && !pcc_cfg->g.g && !pcc_cfg->g.b &&
+	    !pcc_cfg->b.c && !pcc_cfg->b.r && !pcc_cfg->b.g && !pcc_cfg->b.b) {
+		_dspp_pcc_common_off(ctx, cfg);
+		return;
+	}
 	dma_ops = sde_reg_dma_get_ops();
 	dma_ops->reset_reg_dma_buf(dspp_buf[PCC][ctx->idx]);
 

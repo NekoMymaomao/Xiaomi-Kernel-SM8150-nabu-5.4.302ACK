@@ -11,3 +11,4 @@
 - 暂未放出预编译镜像，自编译时留意 `firmware/` 下 4 个 NT36523 固件默认被 `.gitignore` 忽略
 
 感谢：https://github.com/NekoMymaomao
+尸体：https://github.com/Baizhi-Zero
